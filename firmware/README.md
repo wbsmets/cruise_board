@@ -50,6 +50,15 @@ pip install pillow
 python firmware/tools/logo2epd.py left-logo.png right-logo.png
 ```
 
+Current logos (from the sites' favicons, in `logos/`) were made with:
+
+```bash
+python firmware/tools/logo2epd.py firmware/logos/daves-lobster-favicon.png firmware/logos/experience-pei-favicon.png --darken-right 215
+```
+
+`--darken-left` / `--darken-right N` turns pale details (lighter than brightness N) into black so they
+don't disappear. Colours a logo barely uses are dropped automatically, so soft edges don't leave specks.
+
 This rewrites `cruise_board/logos.h` (72 x 72 px each, mapped to the four panel colours) and
 saves `logos_preview.png` so you can check them. Simple, bold logos work best. Use `--dither` for photos.
 

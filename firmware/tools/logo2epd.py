@@ -24,18 +24,41 @@ def load(path: str) -> Image.Image:
     im = Image.open(path).convert("RGBA")
     bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
     im = Image.alpha_composite(bg, im).convert("RGB")
+    if im.width <= SIZE // 2 and im.height <= SIZE // 2:
+        # small source (e.g. a 32 px favicon): enlarge by a whole number with no
+        # smoothing, so pixel edges stay crisp instead of blurring
+        k = SIZE // max(im.width, im.height)
+        im = im.resize((im.width * k, im.height * k), Image.NEAREST)
     im.thumbnail((SIZE, SIZE), Image.LANCZOS)
     canvas = Image.new("RGB", (SIZE, SIZE), (255, 255, 255))
     canvas.paste(im, ((SIZE - im.width) // 2, (SIZE - im.height) // 2))
     return canvas
 
 
-def quantize(im: Image.Image, dither: bool) -> list[int]:
+def _quantize_to(im: Image.Image, allowed: list[int], dither: bool) -> list[int]:
+    cols = [PALETTE[i] for i in allowed]
     pal = Image.new("P", (1, 1))
-    flat = sum(PALETTE, ()) + (0, 0, 0) * (256 - len(PALETTE))
-    pal.putpalette(flat)
+    pal.putpalette(sum(cols, ()) + cols[0] * (256 - len(cols)))
     q = im.quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG if dither else Image.Dither.NONE)
-    return list(q.get_flattened_data() if hasattr(q, "get_flattened_data") else q.getdata())
+    data = q.get_flattened_data() if hasattr(q, "get_flattened_data") else q.getdata()
+    return [allowed[min(p, len(allowed) - 1)] for p in data]
+
+
+def quantize(im: Image.Image, dither: bool, darken: int | None = None) -> list[int]:
+    """Map to panel colours. Colours used by only a few edge pixels (anti-aliasing
+    specks) are dropped and those pixels re-mapped to the remaining colours.
+    darken: treat anything darker than this brightness (0-255) as ink, so pale
+    details survive (e.g. light-blue text that would otherwise turn white)."""
+    if darken is not None:
+        g = im.convert("L")
+        im = Image.merge("RGB", [g.point(lambda v: 0 if v < darken else 255)] * 3)
+    allowed = [0, 1, 2, 3]
+    px = _quantize_to(im, allowed, dither)
+    ink = [p for p in px if p != 1]
+    keep = [1] + [c for c in (0, 2, 3) if ink and px.count(c) >= 0.06 * len(ink)]
+    if len(keep) < len(allowed):
+        px = _quantize_to(im, keep, dither)
+    return px
 
 
 def pack(pixels: list[int]) -> bytes:
@@ -60,11 +83,14 @@ def main():
     ap.add_argument("left")
     ap.add_argument("right")
     ap.add_argument("--dither", action="store_true", help="dither (photos); off is crisper for logos")
+    ap.add_argument("--darken-left", type=int, help="pale details to ink (left logo), e.g. 215")
+    ap.add_argument("--darken-right", type=int, help="pale details to ink (right logo), e.g. 215")
     a = ap.parse_args()
 
     arrays, previews = [], []
-    for name, path in (("logo_left_data", a.left), ("logo_right_data", a.right)):
-        px = quantize(load(path), a.dither)
+    for name, path, dk in (("logo_left_data", a.left, a.darken_left),
+                           ("logo_right_data", a.right, a.darken_right)):
+        px = quantize(load(path), a.dither, dk)
         arrays.append(c_array(name, pack(px)))
         prev = Image.new("RGB", (SIZE, SIZE))
         prev.putdata([PALETTE[p] for p in px])
