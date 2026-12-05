@@ -71,6 +71,8 @@ def test_dashboard_offseason():
     assert d["season"]["busiest_day"]["date"] == "2027-06-02"
     assert d["season"]["multi_ship_days"] == 1
     assert len(d["next7"]) == 7 and d["today"]["ships"] == []
+    months = {m["m"]: m["calls"] for m in d["season"]["by_month"]}
+    assert months[5] == 1 and months[6] == 2 and months[8] == 0 and months[11] == 1
 
 
 def test_dashboard_in_season_day():
@@ -98,6 +100,12 @@ def test_real_page_snapshot():
     assert (calls[0].ship, calls[0].date, calls[0].arrive) == ("ms Volendam", "2027-05-24", "08:00")
     assert calls[-1].date == "2027-10-14"
     assert scrape.parse_headline(html) == {"calls": 64, "pax": 104000}
+    hist = [scrape.asdict(c) for c in calls]
+    d = scrape.build_dashboard(hist, datetime(2026, 12, 5, 14, tzinfo=scrape.PORT_TZ),
+                               scrape.parse_headline(html))
+    months = {m["m"]: m for m in d["season"]["by_month"]}
+    assert months[9]["calls"] == 25 and "partial" not in months[9]
+    assert months[10].get("partial") and months[11].get("partial")
 
 
 if __name__ == "__main__":
