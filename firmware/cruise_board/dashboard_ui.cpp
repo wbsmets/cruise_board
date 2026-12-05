@@ -142,8 +142,9 @@ static void drawBattery(Canvas4C &c, int x, int baseline, int pct) {
 }
 
 static void drawHeader(Canvas4C &c, const struct tm &now, const DashStatus &st) {
-  drawLogoSlot(c, 12, 10, LOGO_LEFT);
-  drawLogoSlot(c, W - 12 - LOGO_W, 10, LOGO_RIGHT);
+  const int ly = (92 - LOGO_H) / 2;           // centred in the header band
+  drawLogoSlot(c, 12, ly, LOGO_LEFT);
+  drawLogoSlot(c, W - 12 - LOGO_W, ly, LOGO_RIGHT);
   textC(c, W / 2, 46, F_HEAD, C_BLACK, "PORT OF CHARLOTTETOWN");
 
   // date line: "Saturday, December 5  |  6:05 AM" [+ OFFLINE] [+ battery]
