@@ -1,9 +1,10 @@
-// Copy this file to config.h and fill it in. config.h is not uploaded to GitHub.
+// Copy this file to config.h and adjust if needed. config.h is not uploaded to GitHub.
 #pragma once
 
-// Wi-Fi network the dashboard will live on (2.4 GHz; the XIAO can't use 5 GHz)
-#define WIFI_SSID      "your-network-name"
-#define WIFI_PASSWORD  "your-password"
+// Wi-Fi is set up from a phone (hold the button 10 s, or it starts by itself the
+// first time). Nothing to fill in here.
+#define SETUP_AP_NAME   "Cruise Board Setup"   // network the board creates during setup
+#define SETUP_TIMEOUT_S 600                    // how long setup stays open (seconds)
 #define WIFI_TIMEOUT_MS 20000
 
 // Where the daily schedule is published (GitHub Pages)
@@ -17,6 +18,14 @@
 #define REFRESH_HOURS  {0, 6, 12, 18}
 #define REFRESH_MINUTE 5
 
-// Battery level indicator: set to 1 once the LiPo and the 220k/220k divider are wired
-#define HAS_BATTERY    0
-#define BATTERY_PIN    A1
+// Button between this pin and GND (+ a 100k resistor from the pin to 3V3).
+// Only D0-D3 can wake the XIAO ESP32C3 from deep sleep.
+#define BUTTON_PIN     D3
+#define HOLD_SLEEP_MS  3000      // hold this long for sleep mode on/off
+#define HOLD_SETUP_MS  10000     // hold this long for Wi-Fi setup
+
+// Battery: set HAS_BATTERY to 1 once the LiPo and the 220k/220k divider are wired
+#define HAS_BATTERY     0
+#define BATTERY_PIN     A1
+#define LOW_BATTERY_V   3.45f    // show LOW BATTERY below this
+#define EMPTY_BATTERY_V 3.30f    // stop and show "Please charge me" below this
