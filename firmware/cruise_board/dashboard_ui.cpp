@@ -509,32 +509,36 @@ static void drawWeekStrip(Canvas4C &c, JsonArray upcoming, long todayNum) {
 // A ship sails from the left (end of last season) toward a lighthouse on the
 // right (first ship of the new season). Its position = share of the off-season
 // that has passed.
-static const int SEA_Y = 456;          // calm-water baseline
+static const int SEA_Y = 442;          // mean waterline (raised to leave room for captions)
 static const int SHORE_X = 690;        // where the rocks begin
 
 static void thickLine(Canvas4C &c, int x0, int y0, int x1, int y1, uint16_t col) {
   for (int k = 0; k < 3; k++) c.drawLine(x0, y0 + k, x1, y1 + k, col);
 }
 
-// Breaking waves like the sketch: a slow rise to a crest, then a curl dropping
-// back to the waterline. Drawn from x0 to x1.
+// Rolling swells: a smooth wave line, with a second, smaller swell line below
+// it for depth. Drawn from x0 to x1.
 static void drawWaves(Canvas4C &c, int x0, int x1) {
-  const int P = 52, A = 20;            // wave length and height
+  const float P = 64.0f, A = 6.0f;      // wave length and height
   int px = x0, py = SEA_Y;
   for (int x = x0; x <= x1; x++) {
-    float t = (float)((x - x0) % P) / P;          // 0..1 within one wave
-    float h;
-    if (t < 0.35f) h = 0;                          // flat trough
-    else if (t < 0.86f) { float u = (t - 0.35f) / 0.51f; h = u * u; }  // rise
-    else h = 1.0f - (t - 0.86f) / 0.14f;           // steep front
-    int y = SEA_Y - (int)(h * A);
+    // sharpened sine: rounder crests, slightly flatter troughs
+    float s = sinf((x - x0) * 6.2832f / P);
+    float h = s > 0 ? s : s * 0.6f;
+    int y = SEA_Y - (int)lroundf(h * A);
     thickLine(c, px, py, x, y, C_BLACK);
     px = x; py = y;
   }
-  // curl at each crest, tipping forward like the sketch
-  for (int x = x0 + (int)(P * 0.86f); x <= x1; x += P) {
-    thickLine(c, x, SEA_Y - A, x + 7, SEA_Y - A + 3, C_BLACK);
-    thickLine(c, x + 7, SEA_Y - A + 3, x + 6, SEA_Y - A + 9, C_BLACK);
+  // background swell, half a wave out of step, in short strokes
+  for (int x = x0 + 20; x + 22 <= x1; x += 64) {
+    int qx = x, qy = SEA_Y + 11;
+    for (int k = 0; k <= 22; k++) {
+      float s = sinf(k * 3.1416f / 22);
+      int y = SEA_Y + 11 - (int)lroundf(s * 3);
+      c.drawLine(qx, qy, x + k, y, C_BLACK);
+      c.drawLine(qx, qy + 1, x + k, y + 1, C_BLACK);
+      qx = x + k; qy = y;
+    }
   }
 }
 
@@ -542,7 +546,7 @@ static void drawWaves(Canvas4C &c, int x0, int x1) {
 static void drawShip(Canvas4C &c, int x, int y) {
   const int L = 96;
   // clear the sea behind the ship
-  c.fillRect(x - 4, y - 54, L + 14, 58, C_WHITE);
+  c.fillRect(x - 4, y - 54, L + 14, 60, C_WHITE);
   // hull: flat stern on the left, raked bow on the right
   c.fillTriangle(x, y - 22, x + L + 8, y - 22, x + 6, y, C_BLACK);
   c.fillTriangle(x + 6, y, x + L + 8, y - 22, x + L - 6, y, C_BLACK);
@@ -561,15 +565,18 @@ static void drawShip(Canvas4C &c, int x, int y) {
   }
 }
 
-// Rocky point with a red-and-white striped lighthouse and a yellow beam.
+// Rocky headland with a flat top, a red-and-white striped lighthouse standing
+// fully on it, and a yellow beam pointing back at the incoming ship.
 static void drawLighthouse(Canvas4C &c) {
-  const int base = H - 2;
-  // low rocky point at the waterline
-  c.fillTriangle(SHORE_X + 2, base, SHORE_X + 30, SEA_Y + 2, SHORE_X + 48, base, C_BLACK);
-  c.fillRoundRect(SHORE_X + 26, SEA_Y - 4, 46, 30, 9, C_BLACK);
-  c.fillRoundRect(SHORE_X + 56, SEA_Y - 12, W - SHORE_X - 58, 40, 11, C_BLACK);
-  // tower: tapered, bold red and white bands, standing on the rocks
-  const int cx = W - 46, top = 404, bottom = SEA_Y - 11;
+  const int cx = W - 44;                    // lighthouse centre
+  const int plateau = SEA_Y - 12;           // flat rock top the tower stands on
+  const int capL = cx - 24;                 // left edge of the flat top
+  // headland: flat top, sloping face down to the water, one boulder at the foot
+  c.fillRect(capL, plateau, W - capL, H - plateau, C_BLACK);
+  c.fillTriangle(capL, plateau, capL - 18, H, capL, H, C_BLACK);
+  c.fillRoundRect(capL - 30, SEA_Y + 6, 26, H - SEA_Y, 8, C_BLACK);
+  // tower: tapered, bold red and white bands
+  const int top = 398, bottom = plateau - 1;
   for (int y = top; y <= bottom; y++) {
     float f = (float)(y - top) / (bottom - top);
     int half = 7 + (int)(f * 5);
@@ -578,7 +585,6 @@ static void drawLighthouse(Canvas4C &c) {
     c.drawPixel(cx - half, y, C_BLACK);
     c.drawPixel(cx + half, y, C_BLACK);
   }
-  c.drawFastHLine(cx - 12, bottom, 25, C_BLACK);
   // gallery, lamp room, cap
   c.fillRect(cx - 10, top - 3, 21, 3, C_BLACK);
   c.fillRect(cx - 6, top - 11, 13, 8, C_YELLOW);
@@ -590,19 +596,18 @@ static void drawLighthouse(Canvas4C &c) {
 
 static void drawVoyageStrip(Canvas4C &c, long startDay, long arriveDay, long todayNum,
                             const char *arriveLabel, const char *startLabel) {
-  hline(c, 28, STRIP_TOP, W - 56, 1, C_BLACK);
   float frac = arriveDay > startDay ? (float)(todayNum - startDay) / (arriveDay - startDay) : 1.0f;
   if (frac < 0) frac = 0;
   if (frac > 1) frac = 1;
 
-  drawWaves(c, 20, SHORE_X + 20);
+  drawWaves(c, 20, W - 80);
   drawLighthouse(c);
-  const int shipW = 104, x0 = 24, x1 = SHORE_X - shipW - 18;
-  drawShip(c, x0 + (int)(frac * (x1 - x0)), SEA_Y);
+  const int shipW = 104, x0 = 24, x1 = W - 110 - shipW;
+  drawShip(c, x0 + (int)(frac * (x1 - x0)), SEA_Y + 3);
 
   // captions under the water
   text(c, 28, 474, F_SMALL, C_BLACK, startLabel);
-  textR(c, SHORE_X - 8, 474, F_SMALL, C_BLACK, arriveLabel);
+  textR(c, W - 112, 474, F_SMALL, C_BLACK, arriveLabel);
 }
 
 // ----------------------------------------------------------------- entry points
