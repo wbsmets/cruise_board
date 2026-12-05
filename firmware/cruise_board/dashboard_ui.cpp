@@ -199,8 +199,8 @@ static const uint8_t *findLineLogo(const char *line) {
 // Logo if we have one, otherwise a black badge with the abbreviation.
 static void drawLineMark(Canvas4C &c, int x, int y, const char *line) {
   if (const uint8_t *logo = findLineLogo(line)) {
-    c.fillRect(x, y, MARK, MARK, C_WHITE);
-    c.drawImage4C(x, y, logo, MARK, MARK, 0xFF);
+    // white = transparent, so the logo sits directly on the card colour
+    c.drawImage4C(x, y, logo, MARK, MARK, C_WHITE);
     return;
   }
   char ab[8];
