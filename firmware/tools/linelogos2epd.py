@@ -33,6 +33,33 @@ OUT = Path(__file__).resolve().parent.parent / "cruise_board" / "line_logos.h"
 EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp"}
 
 
+def map_colours(im: Image.Image, ink_threshold: int = 150) -> list[int]:
+    """Black/white by brightness, plus red or yellow only where the logo really
+    uses that colour. (Nearest-colour matching would turn grey anti-aliased
+    edges red, since mid-grey sits closest to the panel's red.)"""
+    px = list(im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata())
+
+    def is_red(r, g, b):
+        return r > 120 and r - max(g, b) > 60
+
+    def is_yellow(r, g, b):
+        return r > 150 and g > 120 and b < 110 and min(r, g) - b > 70
+
+    ink = [p for p in px if sum(p) < 600]
+    use_red = ink and sum(is_red(*p) for p in ink) > 0.04 * len(ink)
+    use_yellow = ink and sum(is_yellow(*p) for p in ink) > 0.04 * len(ink)
+    out = []
+    for r, g, b in px:
+        lum = 0.299 * r + 0.587 * g + 0.114 * b
+        if use_red and is_red(r, g, b):
+            out.append(3)
+        elif use_yellow and is_yellow(r, g, b):
+            out.append(2)
+        else:
+            out.append(0 if lum < ink_threshold else 1)
+    return out
+
+
 def key_for(path: Path) -> str:
     return re.sub(r"[^a-z0-9]", "", path.stem.lower())
 
@@ -53,7 +80,8 @@ def main():
             continue
         src = Image.open(p)
         smooth = max(src.size) <= 24          # tiny favicons: redraw as a smooth shape
-        px = L.quantize(L.load(str(p), smooth), a.dither, a.darken)
+        img = L.load(str(p), smooth)
+        px = L.quantize(img, a.dither, a.darken) if a.dither else map_colours(img, a.darken or 150)
         var = f"line_{key}"
         arrays.append(L.c_array(var, L.pack(px)))
         entries.append(f'    {{"{key}", {var}}},')
