@@ -245,12 +245,12 @@ static void drawHeader(Canvas4C &c, const struct tm &now, const DashStatus &st) 
   drawLogoSlot(c, W - 12 - LOGO_W, ly, LOGO_RIGHT);
   textC(c, W / 2, 46, F_HEAD, C_BLACK, "PORT OF CHARLOTTETOWN");
 
-  // date line: "Saturday, December 5  |  6:05 AM" [+ OFFLINE] [+ battery]
+  // date line: "Saturday, December 5  |  Updated 6:05 AM" [+ OFFLINE] [+ battery]
   char line[80], t[16], hhmm[8];
   snprintf(hhmm, sizeof hhmm, "%02d:%02d", now.tm_hour, now.tm_min);
   fmtTime(hhmm, t, sizeof t);
   if (st.timeValid)
-    snprintf(line, sizeof line, "%s, %s %d  |  %s", DOW[now.tm_wday], MONTHS[now.tm_mon], now.tm_mday, t);
+    snprintf(line, sizeof line, "%s, %s %d  |  Updated %s", DOW[now.tm_wday], MONTHS[now.tm_mon], now.tm_mday, t);
   else
     snprintf(line, sizeof line, "Clock not set yet");
   const char *off = "  OFFLINE";
