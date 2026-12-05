@@ -43,6 +43,19 @@ static long daysFromCivil(int y, int m, int d) {
   return era * 146097 + (long)doe - 719468;
 }
 static long dayNum(const YMD &a) { return daysFromCivil(a.y, a.m, a.d); }
+
+// inverse of daysFromCivil
+static YMD civilFromDays(long z) {
+  z += 719468;
+  const long era = (z >= 0 ? z : z - 146096) / 146097;
+  const unsigned doe = (unsigned)(z - era * 146097);
+  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned mp = (5 * doy + 2) / 153;
+  const int d = (int)(doy - (153 * mp + 2) / 5 + 1);
+  const int m = (int)(mp < 10 ? mp + 3 : mp - 9);
+  return YMD{(int)(yoe + era * 400 + (m <= 2)), m, d};
+}
 static int weekday(const YMD &a) { return (int)((dayNum(a) % 7 + 11) % 7); }  // 0 = Sunday
 
 // "08:00" -> "8 AM", "13:30" -> "1:30 PM"
@@ -269,7 +282,7 @@ static void drawCallSummary(Canvas4C &c, int x, int y, int maxW, JsonObject call
 
   long p = call["pax"] | 0L;
   fmtThousands(p, pax, sizeof pax);
-  if (p > 0) snprintf(buf, sizeof buf, "%s  |  %s guests", (const char *)(call["line"] | ""), pax);
+  if (p > 0) snprintf(buf, sizeof buf, "%s  |  %s pax", (const char *)(call["line"] | ""), pax);
   else snprintf(buf, sizeof buf, "%s", (const char *)(call["line"] | ""));
   fitText(c, F_SMALL, buf, maxW, fit, sizeof fit);
   text(c, x, y + 28, F_SMALL, C_BLACK, fit);
@@ -386,18 +399,36 @@ static void drawTodayCard(Canvas4C &c, JsonArray todays) {
   if (n > 3) snprintf(title, sizeof title, "TODAY'S SHIPS  (+%d more)", n - 3);
   else snprintf(title, sizeof title, "TODAY'S SHIPS");
   cardFrame(c, C_YELLOW, title);
+  const int tx = CARD_X + 18 + MARK + MARK_GAP, tw = CARD_X + CARD_W - 16 - tx;
+
+  // Pick one detail format that fits every row, so the list stays consistent.
+  static const char *FORMATS[] = {"%s - %s  |  %s pax", "%s-%s  |  %s pax", "%s-%s | %s pax", "%s - %s  |  %s"};
+  int fmt = 3;
+  for (int f = 0; f < 3 && fmt == 3; f++) {
+    bool fits = true;
+    int k = 0;
+    for (JsonObject s : todays) {
+      if (k++ == 3) break;
+      char a[16], d[16], pax[16], buf[64];
+      fmtTime(s["arrive"] | (const char *)nullptr, a, sizeof a);
+      fmtTime(s["depart"] | (const char *)nullptr, d, sizeof d);
+      fmtThousands(s["pax"] | 0L, pax, sizeof pax);
+      snprintf(buf, sizeof buf, FORMATS[f], a, d, pax);
+      if (textW(c, F_SMALL, buf) > tw) { fits = false; break; }
+    }
+    if (fits) fmt = f;
+  }
+
   int y = CARD_Y + 72, shown = 0;
   for (JsonObject s : todays) {
     char fit[64], a[16], d[16], pax[16], buf[64];
-    const int tx = CARD_X + 18 + MARK + MARK_GAP, tw = CARD_X + CARD_W - 16 - tx;
     drawLineMark(c, CARD_X + 18, y - 22, s["line"] | "");
     fitText(c, F_HEAD, s["ship"] | "?", tw, fit, sizeof fit);
     text(c, tx, y, F_HEAD, C_BLACK, fit);
     fmtTime(s["arrive"] | (const char *)nullptr, a, sizeof a);
     fmtTime(s["depart"] | (const char *)nullptr, d, sizeof d);
     fmtThousands(s["pax"] | 0L, pax, sizeof pax);
-    snprintf(buf, sizeof buf, "%s - %s  |  %s guests", a, d, pax);
-    if (textW(c, F_SMALL, buf) > tw) snprintf(buf, sizeof buf, "%s - %s  |  %s", a, d, pax);
+    snprintf(buf, sizeof buf, FORMATS[fmt], a, d, pax);
     fitText(c, F_SMALL, buf, tw, fit, sizeof fit);
     text(c, tx, y + 24, F_SMALL, C_BLACK, fit);
     y += 64;
@@ -458,9 +489,9 @@ static void drawWeekStrip(Canvas4C &c, JsonArray upcoming, long todayNum) {
       for (int t = 0; t < 3; t++) c.drawRect(x - t, y - t, w + 2 * t, h + 2 * t, C_RED);
     }
     int cx = x + w / 2;
-    char d3[8];
-    snprintf(d3, sizeof d3, "%.3s", DOW[(int)((dn % 7 + 11) % 7)]);
-    textC(c, cx, y + 22, F_SMALL, i == 0 ? C_RED : C_BLACK, i == 0 ? "Today" : d3);
+    char label[16];
+    snprintf(label, sizeof label, "%.3s - %d", DOW[(int)((dn % 7 + 11) % 7)], civilFromDays(dn).d);
+    textC(c, cx, y + 22, F_SMALL, i == 0 ? C_RED : C_BLACK, i == 0 ? "Today" : label);
     char buf[16];
     if (ships > 0) {
       snprintf(buf, sizeof buf, "%d", ships);
