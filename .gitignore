@@ -1,2 +1,7 @@
 raw/
 __pycache__/
+
+# firmware secrets and build output
+firmware/cruise_board/config.h
+firmware/tools/preview/preview
+firmware/cruise_board/logos_preview.png

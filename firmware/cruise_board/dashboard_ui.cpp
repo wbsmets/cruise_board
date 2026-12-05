@@ -1,0 +1,439 @@
+#include "dashboard_ui.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "logos.h"
+#include "fonts/InterDisplay_Bold16pt7b.h"
+#include "fonts/InterDisplay_Bold26pt7b.h"
+#include "fonts/InterDisplay_ExtraBold80pt_digits.h"
+#include "fonts/Inter_Medium10pt7b.h"
+#include "fonts/Inter_SemiBold12pt7b.h"
+
+// ----------------------------------------------------------------- type styles
+static const GFXfont *F_SMALL = &Inter_Medium10pt7b;               // details
+static const GFXfont *F_LABEL = &Inter_SemiBold12pt7b;             // section labels
+static const GFXfont *F_HEAD = &InterDisplay_Bold16pt7b;           // ship names, title
+static const GFXfont *F_STAT = &InterDisplay_Bold26pt7b;           // stat numbers
+static const GFXfont *F_HERO = &InterDisplay_ExtraBold80pt_digits; // digits , - . / only
+
+static const int W = 800, H = 480;
+static const char *MONTHS[] = {"January", "February", "March", "April", "May", "June", "July",
+                               "August", "September", "October", "November", "December"};
+static const char *DOW[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+                            "Saturday"};
+
+// ----------------------------------------------------------------- date helpers
+struct YMD { int y, m, d; };
+
+static bool parseDate(const char *s, YMD &out) {
+  return s && sscanf(s, "%d-%d-%d", &out.y, &out.m, &out.d) == 3;
+}
+
+// days since 1970-01-01 (Howard Hinnant's algorithm)
+static long daysFromCivil(int y, int m, int d) {
+  y -= m <= 2;
+  const long era = (y >= 0 ? y : y - 399) / 400;
+  const unsigned yoe = (unsigned)(y - era * 400);
+  const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + (long)doe - 719468;
+}
+static long dayNum(const YMD &a) { return daysFromCivil(a.y, a.m, a.d); }
+static int weekday(const YMD &a) { return (int)((dayNum(a) % 7 + 11) % 7); }  // 0 = Sunday
+
+// "08:00" -> "8 AM", "13:30" -> "1:30 PM"
+static void fmtTime(const char *hhmm, char *out, size_t n) {
+  int h, m;
+  if (!hhmm || sscanf(hhmm, "%d:%d", &h, &m) != 2) { snprintf(out, n, "TBA"); return; }
+  const char *ap = h < 12 ? "AM" : "PM";
+  int h12 = h % 12 == 0 ? 12 : h % 12;
+  if (m == 0) snprintf(out, n, "%d %s", h12, ap);
+  else snprintf(out, n, "%d:%02d %s", h12, m, ap);
+}
+
+static void fmtThousands(long v, char *out, size_t n) {
+  char tmp[24];
+  snprintf(tmp, sizeof tmp, "%ld", v);
+  int len = strlen(tmp), o = 0;
+  for (int i = 0; i < len && o < (int)n - 1; i++) {
+    out[o++] = tmp[i];
+    int left = len - i - 1;
+    if (left > 0 && left % 3 == 0 && o < (int)n - 1) out[o++] = ',';
+  }
+  out[o] = 0;
+}
+
+static void fmtCompact(long v, char *out, size_t n) {  // 104000 -> "104K"
+  if (v >= 10000) snprintf(out, n, "%ldK", (v + 500) / 1000);
+  else fmtThousands(v, out, n);
+}
+
+static void fmtShortDate(const YMD &d, char *out, size_t n) {  // "Mon, May 24"
+  snprintf(out, n, "%.3s, %.3s %d", DOW[weekday(d)], MONTHS[d.m - 1], d.d);
+}
+
+// ----------------------------------------------------------------- text helpers
+static int textW(Canvas4C &c, const GFXfont *f, const char *s) {
+  int16_t x1, y1;
+  uint16_t w, h;
+  c.setFont(f);
+  c.setTextWrap(false);
+  c.getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
+  return x1 + w;
+}
+
+static int text(Canvas4C &c, int x, int y, const GFXfont *f, uint16_t col, const char *s) {
+  c.setFont(f);
+  c.setTextWrap(false);
+  c.setTextColor(col);
+  c.setCursor(x, y);
+  c.print(s);
+  return x + textW(c, f, s);
+}
+
+static void textC(Canvas4C &c, int cx, int y, const GFXfont *f, uint16_t col, const char *s) {
+  text(c, cx - textW(c, f, s) / 2, y, f, col, s);
+}
+
+static void textR(Canvas4C &c, int rx, int y, const GFXfont *f, uint16_t col, const char *s) {
+  text(c, rx - textW(c, f, s), y, f, col, s);
+}
+
+// Shrink-to-fit: cut the string with "..." until it fits maxW.
+static void fitText(Canvas4C &c, const GFXfont *f, const char *in, int maxW, char *out, size_t n) {
+  snprintf(out, n, "%s", in ? in : "");
+  if (textW(c, f, out) <= maxW) return;
+  size_t len = strlen(out);
+  while (len > 1) {
+    out[--len] = 0;
+    char tmp[96];
+    snprintf(tmp, sizeof tmp, "%s...", out);
+    if (textW(c, f, tmp) <= maxW) { snprintf(out, n, "%s", tmp); return; }
+  }
+}
+
+static void hline(Canvas4C &c, int x, int y, int w, int thick, uint16_t col) {
+  c.fillRect(x, y, w, thick, col);
+}
+
+// ----------------------------------------------------------------- pieces
+static void drawLogoSlot(Canvas4C &c, int x, int y, const uint8_t *logo) {
+  if (logo) {
+    c.drawImage4C(x, y, logo, LOGO_W, LOGO_H, LOGO_TRANSPARENT);
+    return;
+  }
+  // placeholder until real logos are converted (tools/logo2epd.py)
+  for (int i = 0; i < LOGO_W; i += 6) {
+    c.drawFastHLine(x + i, y, 3, C_BLACK);
+    c.drawFastHLine(x + i, y + LOGO_H - 1, 3, C_BLACK);
+    c.drawFastVLine(x, y + i, 3, C_BLACK);
+    c.drawFastVLine(x + LOGO_W - 1, y + i, 3, C_BLACK);
+  }
+  textC(c, x + LOGO_W / 2, y + LOGO_H / 2 + 6, F_SMALL, C_BLACK, "LOGO");
+}
+
+static void drawBattery(Canvas4C &c, int x, int baseline, int pct) {
+  int y = baseline - 13, w = 26, h = 13;
+  c.drawRect(x, y, w, h, C_BLACK);
+  c.fillRect(x + w, y + 4, 3, 5, C_BLACK);
+  int fill = (w - 4) * (pct < 0 ? 0 : pct > 100 ? 100 : pct) / 100;
+  c.fillRect(x + 2, y + 2, fill, h - 4, pct <= 15 ? C_RED : C_BLACK);
+}
+
+static void drawHeader(Canvas4C &c, const struct tm &now, const DashStatus &st) {
+  drawLogoSlot(c, 12, 10, LOGO_LEFT);
+  drawLogoSlot(c, W - 12 - LOGO_W, 10, LOGO_RIGHT);
+  textC(c, W / 2, 46, F_HEAD, C_BLACK, "PORT OF CHARLOTTETOWN");
+
+  // date line: "Saturday, December 5  |  6:05 AM" [+ OFFLINE] [+ battery]
+  char line[80], t[16], hhmm[8];
+  snprintf(hhmm, sizeof hhmm, "%02d:%02d", now.tm_hour, now.tm_min);
+  fmtTime(hhmm, t, sizeof t);
+  if (st.timeValid)
+    snprintf(line, sizeof line, "%s, %s %d  |  %s", DOW[now.tm_wday], MONTHS[now.tm_mon], now.tm_mday, t);
+  else
+    snprintf(line, sizeof line, "Clock not set yet");
+  const char *off = "  OFFLINE";
+  int w = textW(c, F_SMALL, line) + (st.offline ? textW(c, F_SMALL, off) : 0) +
+          (st.batteryPct >= 0 ? 44 : 0);
+  int x = W / 2 - w / 2;
+  x = text(c, x, 76, F_SMALL, C_BLACK, line);
+  if (st.offline) x = text(c, x, 76, F_SMALL, C_RED, off);
+  if (st.batteryPct >= 0) drawBattery(c, x + 14, 76, st.batteryPct);
+
+  hline(c, 0, 92, W, 3, C_BLACK);
+}
+
+// Big number + unit on one baseline, e.g. "170" "days"
+static void drawHero(Canvas4C &c, int x, int baseline, long value, const char *unit) {
+  char num[16];
+  fmtThousands(value, num, sizeof num);
+  int end = text(c, x, baseline, F_HERO, C_BLACK, num);
+  text(c, end + 16, baseline, F_STAT, C_BLACK, unit);
+}
+
+static void drawCallSummary(Canvas4C &c, int x, int y, int maxW, JsonObject call) {
+  // y = baseline of ship name; two detail lines below
+  char buf[96], a[16], d[16], pax[16], date[24], fit[96];
+  fitText(c, F_HEAD, call["ship"] | "Unknown ship", maxW, fit, sizeof fit);
+  text(c, x, y, F_HEAD, C_BLACK, fit);
+
+  long p = call["pax"] | 0L;
+  fmtThousands(p, pax, sizeof pax);
+  if (p > 0) snprintf(buf, sizeof buf, "%s  |  %s guests", (const char *)(call["line"] | ""), pax);
+  else snprintf(buf, sizeof buf, "%s", (const char *)(call["line"] | ""));
+  fitText(c, F_SMALL, buf, maxW, fit, sizeof fit);
+  text(c, x, y + 28, F_SMALL, C_BLACK, fit);
+
+  YMD dt;
+  if (parseDate(call["date"] | "", dt)) fmtShortDate(dt, date, sizeof date);
+  else snprintf(date, sizeof date, "?");
+  fmtTime(call["arrive"] | (const char *)nullptr, a, sizeof a);
+  fmtTime(call["depart"] | (const char *)nullptr, d, sizeof d);
+  snprintf(buf, sizeof buf, "%s  |  %s - %s", date, a, d);
+  fitText(c, F_SMALL, buf, maxW, fit, sizeof fit);
+  text(c, x, y + 54, F_SMALL, C_BLACK, fit);
+}
+
+// ----------------------------------------------------------------- left column
+static void drawCountdown(Canvas4C &c, long days, JsonObject next, bool firstOfSeason, int seasonYear) {
+  const int x = 28;
+  char label[48];
+  if (firstOfSeason) snprintf(label, sizeof label, "FIRST SHIP OF %d ARRIVES IN", seasonYear);
+  else snprintf(label, sizeof label, "NEXT SHIP ARRIVES IN");
+  text(c, x, 136, F_LABEL, C_RED, label);
+  drawHero(c, x - 6, 262, days, days == 1 ? "day" : "days");
+  drawCallSummary(c, x, 306, 400, next);
+}
+
+static void drawToday(Canvas4C &c, JsonArray todays) {
+  const int x = 28;
+  text(c, x, 136, F_LABEL, C_RED, "IN PORT TODAY");
+  int n = todays.size();
+  drawHero(c, x - 6, 262, n, n == 1 ? "ship" : "ships");
+  long pax = 0;
+  const char *firstIn = nullptr, *lastOut = nullptr;
+  for (JsonObject s : todays) {
+    pax += s["pax"] | 0L;
+    const char *a = s["arrive"] | (const char *)nullptr;
+    const char *d = s["depart"] | (const char *)nullptr;
+    if (a && (!firstIn || strcmp(a, firstIn) < 0)) firstIn = a;
+    if (d && (!lastOut || strcmp(d, lastOut) > 0)) lastOut = d;
+  }
+  char p[16], buf[64], a[16], d[16];
+  fmtThousands(pax, p, sizeof p);
+  snprintf(buf, sizeof buf, "%s passengers", p);
+  text(c, x, 306, F_HEAD, C_BLACK, buf);
+  fmtTime(firstIn, a, sizeof a);
+  fmtTime(lastOut, d, sizeof d);
+  snprintf(buf, sizeof buf, "First in %s  |  last out %s", a, d);
+  text(c, x, 340, F_SMALL, C_BLACK, buf);
+}
+
+// ----------------------------------------------------------------- right card
+static const int CARD_X = 456, CARD_Y = 108, CARD_W = 320, CARD_H = 262;
+
+static void cardFrame(Canvas4C &c, uint16_t fill, const char *title) {
+  c.fillRect(CARD_X, CARD_Y, CARD_W, CARD_H, fill);
+  text(c, CARD_X + 18, CARD_Y + 32, F_LABEL, C_BLACK, title);
+}
+
+static void statRow(Canvas4C &c, int baseline, int labelX, const char *num, const char *label) {
+  text(c, CARD_X + 18, baseline, F_STAT, C_BLACK, num);
+  text(c, labelX, baseline, F_SMALL, C_BLACK, label);
+}
+
+static void drawSeasonCard(Canvas4C &c, JsonDocument &doc, int seasonYear) {
+  char title[32], n1[16], n2[16], n3[16], n4[16];
+  snprintf(title, sizeof title, "%d SEASON", seasonYear);
+  cardFrame(c, C_YELLOW, title);
+
+  JsonObject season = doc["season"];
+  JsonObject next12 = doc["next_12_months"];
+  long calls = next12["calls"] | (season["calls"] | 0L);
+  long pax = next12["pax"] | (season["pax_total"] | 0L);
+  snprintf(n1, sizeof n1, "%ld", calls);
+  fmtCompact(pax, n2, sizeof n2);
+  YMD b;
+  if (parseDate(season["busiest_day"]["date"] | "", b))
+    snprintf(n3, sizeof n3, "%.3s %d", MONTHS[b.m - 1], b.d);
+  else
+    snprintf(n3, sizeof n3, "-");
+  snprintf(n4, sizeof n4, "%ld", season["multi_ship_days"] | 0L);
+
+  int numW = 0;
+  for (const char *n : {n1, n2, n3, n4}) numW = max(numW, textW(c, F_STAT, n));
+  int lx = CARD_X + 18 + numW + 16;
+  statRow(c, 190, lx, n1, "ship calls");
+  statRow(c, 242, lx, n2, "passengers");
+  statRow(c, 294, lx, n3, "busiest day");
+  statRow(c, 346, lx, n4, "2+ ship days");
+}
+
+static void drawUpcomingCard(Canvas4C &c, JsonArray upcoming, long todayNum, JsonObject skip) {
+  cardFrame(c, C_YELLOW, "AFTER THAT");
+  int y = CARD_Y + 66, shown = 0;
+  for (JsonObject call : upcoming) {
+    YMD d;
+    if (!parseDate(call["date"] | "", d) || dayNum(d) <= todayNum) continue;
+    if (call == skip) continue;
+    char date[24], a[16], line[64], fit[64];
+    fmtShortDate(d, date, sizeof date);
+    fmtTime(call["arrive"] | (const char *)nullptr, a, sizeof a);
+    fitText(c, F_SMALL, call["ship"] | "?", CARD_W - 36, fit, sizeof fit);
+    snprintf(line, sizeof line, "%s  %s", date, a);
+    text(c, CARD_X + 18, y, F_SMALL, C_RED, line);
+    fitText(c, F_HEAD, call["ship"] | "?", CARD_W - 36, fit, sizeof fit);
+    text(c, CARD_X + 18, y + 30, F_HEAD, C_BLACK, fit);
+    y += 64;
+    if (++shown == 3) break;
+  }
+}
+
+static void drawTodayCard(Canvas4C &c, JsonArray todays) {
+  int n = todays.size();
+  char title[40];
+  if (n > 3) snprintf(title, sizeof title, "TODAY'S SHIPS  (+%d more)", n - 3);
+  else snprintf(title, sizeof title, "TODAY'S SHIPS");
+  cardFrame(c, C_YELLOW, title);
+  int y = CARD_Y + 72, shown = 0;
+  for (JsonObject s : todays) {
+    char fit[64], a[16], d[16], pax[16], buf[64];
+    fitText(c, F_HEAD, s["ship"] | "?", CARD_W - 36, fit, sizeof fit);
+    text(c, CARD_X + 18, y, F_HEAD, C_BLACK, fit);
+    fmtTime(s["arrive"] | (const char *)nullptr, a, sizeof a);
+    fmtTime(s["depart"] | (const char *)nullptr, d, sizeof d);
+    fmtThousands(s["pax"] | 0L, pax, sizeof pax);
+    snprintf(buf, sizeof buf, "%s - %s  |  %s guests", a, d, pax);
+    fitText(c, F_SMALL, buf, CARD_W - 36, fit, sizeof fit);
+    text(c, CARD_X + 18, y + 26, F_SMALL, C_BLACK, fit);
+    y += 64;
+    if (++shown == 3) break;
+  }
+}
+
+// ----------------------------------------------------------------- bottom strip
+static const int STRIP_TOP = 382;
+
+static void drawMonthStrip(Canvas4C &c, JsonArray months, int currentMonth) {
+  hline(c, 28, STRIP_TOP, W - 56, 1, C_BLACK);
+  int n = months.size();
+  if (n == 0) return;
+  int maxCalls = 1;
+  for (JsonObject m : months) maxCalls = max(maxCalls, (int)(m["calls"] | 0));
+  int cellW = (W - 56) / n, base = 448, maxH = 40;
+  int i = 0;
+  for (JsonObject m : months) {
+    int mo = m["m"] | 1, calls = m["calls"] | 0;
+    bool partial = m["partial"] | false;  // site hasn't listed this month in full yet
+    int cx = 28 + i * cellW + cellW / 2;
+    int bw = cellW - 34;
+    if (calls > 0) {
+      int h = max(4, calls * maxH / maxCalls);
+      c.fillRect(cx - bw / 2, base - h, bw, h, mo == currentMonth ? C_BLACK : C_RED);
+      char num[12];
+      snprintf(num, sizeof num, partial ? "%d+" : "%d", calls);
+      textC(c, cx, base - h - 6, F_SMALL, C_BLACK, num);
+    } else {
+      hline(c, cx - bw / 2, base - 2, bw, 2, C_BLACK);
+      if (partial) textC(c, cx, base - 10, F_SMALL, C_BLACK, "?");
+    }
+    char mn[4];
+    snprintf(mn, sizeof mn, "%.3s", MONTHS[(mo - 1) % 12]);
+    textC(c, cx, 472, F_SMALL, C_BLACK, mn);
+    i++;
+  }
+}
+
+static void drawWeekStrip(Canvas4C &c, JsonArray upcoming, long todayNum) {
+  int cellW = (W - 56) / 7;
+  for (int i = 0; i < 7; i++) {
+    long dn = todayNum + i;
+    int ships = 0;
+    long pax = 0;
+    for (JsonObject call : upcoming) {
+      YMD d;
+      if (parseDate(call["date"] | "", d) && dayNum(d) == dn) {
+        ships++;
+        pax += call["pax"] | 0L;
+      }
+    }
+    int x = 28 + i * cellW, y = STRIP_TOP + 4, w = cellW - 8, h = H - y - 6;
+    if (ships > 0) c.fillRect(x, y, w, h, C_YELLOW);
+    c.drawRect(x, y, w, h, C_BLACK);
+    if (i == 0) {  // today: thick red frame
+      for (int t = 0; t < 3; t++) c.drawRect(x - t, y - t, w + 2 * t, h + 2 * t, C_RED);
+    }
+    int cx = x + w / 2;
+    char d3[8];
+    snprintf(d3, sizeof d3, "%.3s", DOW[(int)((dn % 7 + 11) % 7)]);
+    textC(c, cx, y + 22, F_SMALL, i == 0 ? C_RED : C_BLACK, i == 0 ? "Today" : d3);
+    char buf[16];
+    if (ships > 0) {
+      snprintf(buf, sizeof buf, "%d", ships);
+      textC(c, cx, y + 54, F_HEAD, C_BLACK, buf);
+      fmtCompact(pax, buf, sizeof buf);
+      textC(c, cx, y + 78, F_SMALL, C_BLACK, buf);
+    } else {
+      textC(c, cx, y + 54, F_HEAD, C_BLACK, "-");
+    }
+  }
+}
+
+// ----------------------------------------------------------------- entry points
+void drawDashboard(Canvas4C &c, JsonDocument &doc, const struct tm &now, const DashStatus &st) {
+  c.fillScreen(C_WHITE);
+  drawHeader(c, now, st);
+
+  YMD today{now.tm_year + 1900, now.tm_mon + 1, now.tm_mday};
+  long todayNum = dayNum(today);
+  JsonArray upcoming = doc["upcoming"].as<JsonArray>();
+
+  // Work out today's ships and the next call from the list, using the device's
+  // own clock (the JSON can be up to a day old).
+  JsonDocument tmp;
+  JsonArray todays = tmp["t"].to<JsonArray>();
+  JsonObject next;
+  for (JsonObject call : upcoming) {
+    YMD d;
+    if (!parseDate(call["date"] | "", d)) continue;
+    long dn = dayNum(d);
+    if (dn == todayNum) todays.add(call);
+    else if (dn > todayNum && next.isNull()) next = call;
+  }
+
+  long days = -1;
+  YMD nd{0, 0, 0};
+  if (!next.isNull() && parseDate(next["date"] | "", nd)) days = dayNum(nd) - todayNum;
+  bool inSeason = todays.size() > 0 || (days >= 0 && days <= 14);
+  int seasonYear = doc["season"]["year"] | (int)today.y;
+
+  if (todays.size() > 0) {
+    drawToday(c, todays);
+    drawTodayCard(c, todays);
+  } else if (days >= 0) {
+    // first call of a new season if the gap is long (> 30 days)
+    drawCountdown(c, days, next, days > 30, nd.y);
+    if (inSeason) drawUpcomingCard(c, upcoming, todayNum, next);
+    else drawSeasonCard(c, doc, seasonYear);
+  } else {
+    text(c, 28, 136, F_LABEL, C_RED, "NO SHIPS SCHEDULED");
+    text(c, 28, 180, F_HEAD, C_BLACK, "Next season's schedule");
+    text(c, 28, 214, F_HEAD, C_BLACK, "isn't published yet.");
+    drawSeasonCard(c, doc, seasonYear);
+  }
+
+  if (inSeason) drawWeekStrip(c, upcoming, todayNum);
+  else drawMonthStrip(c, doc["season"]["by_month"].as<JsonArray>(),
+                      today.y == seasonYear ? today.m : 0);
+}
+
+void drawMessage(Canvas4C &c, const char *title, const char *line1, const char *line2) {
+  c.fillScreen(C_WHITE);
+  hline(c, 0, 0, W, 8, C_RED);
+  textC(c, W / 2, 200, F_STAT, C_BLACK, title);
+  if (line1) textC(c, W / 2, 260, F_SMALL, C_BLACK, line1);
+  if (line2) textC(c, W / 2, 292, F_SMALL, C_BLACK, line2);
+  hline(c, 0, H - 8, W, 8, C_RED);
+}

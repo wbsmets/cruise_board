@@ -250,6 +250,23 @@ def merge_history(calls: list[Call], today: date) -> list[dict]:
 
 # ---------------------------------------------------------------- output
 
+def _by_month(season: list[dict], complete_until: str | None = None) -> list[dict]:
+    """complete_until: last date the source lists in full (None = everything is listed).
+    Months from that date on are flagged partial so the display can show "19+" / "?"."""
+    if not season:
+        return []
+    first, last = int(season[0]["date"][5:7]), int(season[-1]["date"][5:7])
+    first, last = min(first, 5), max(last, 11)       # always show May..Nov at least
+    out = []
+    for m in range(first, last + 1):
+        cs = [c for c in season if int(c["date"][5:7]) == m]
+        row = {"m": m, "calls": len(cs), "pax": sum(c["pax"] or 0 for c in cs)}
+        if complete_until and f"{season[0]['date'][:4]}-{m:02d}" >= complete_until[:7]:
+            row["partial"] = True
+        out.append(row)
+    return out
+
+
 def build_dashboard(calls: list[dict], now: datetime, next12: dict | None = None) -> dict:
     today = now.date()
     t = today.isoformat()
@@ -271,6 +288,10 @@ def build_dashboard(calls: list[dict], now: datetime, next12: dict | None = None
     busiest = max(by_day.items(), key=lambda kv: sum(c["pax"] or 0 for c in kv[1]), default=None)
 
     last_year = [c for c in calls if c["date"].startswith(str(season_year - 1))]
+    # The source lists only the next ~50 calls. If its 12-month total is higher,
+    # anything from the last listed date onward may be incomplete.
+    complete_until = (upcoming[-1]["date"] if upcoming and next12
+                      and next12.get("calls", 0) > len(upcoming) else None)
 
     return {
         "updated": now.isoformat(timespec="minutes"),
@@ -293,6 +314,8 @@ def build_dashboard(calls: list[dict], now: datetime, next12: dict | None = None
             "busiest_day": ({"date": busiest[0], "ships": len(busiest[1]),
                              "pax": sum(c["pax"] or 0 for c in busiest[1])} if busiest else None),
             "multi_ship_days": sum(1 for v in by_day.values() if len(v) > 1),
+            # calls and passengers per month, May..Nov style, including empty months
+            "by_month": _by_month(season, complete_until),
         },
         # Site's own 12-month total. The detailed list only covers the next 50 calls,
         # so use this for headline numbers when "listed_calls" is lower.
