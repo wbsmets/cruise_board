@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "logos.h"
+#include "line_logos.h"
+#include "fonts/InterDisplay_Bold9pt_caps.h"
 #include "fonts/InterDisplay_Bold16pt7b.h"
 #include "fonts/InterDisplay_Bold26pt7b.h"
 #include "fonts/InterDisplay_ExtraBold80pt_digits.h"
@@ -16,6 +18,7 @@ static const GFXfont *F_LABEL = &Inter_SemiBold12pt7b;             // section la
 static const GFXfont *F_HEAD = &InterDisplay_Bold16pt7b;           // ship names, title
 static const GFXfont *F_STAT = &InterDisplay_Bold26pt7b;           // stat numbers
 static const GFXfont *F_HERO = &InterDisplay_ExtraBold80pt_digits; // digits , - . / only
+static const GFXfont *F_BADGE = &InterDisplay_Bold9pt_caps;        // A-Z, digits, & only
 
 static const int W = 800, H = 480;
 static const char *MONTHS[] = {"January", "February", "March", "April", "May", "June", "July",
@@ -117,6 +120,88 @@ static void hline(Canvas4C &c, int x, int y, int w, int thick, uint16_t col) {
   c.fillRect(x, y, w, thick, col);
 }
 
+// ----------------------------------------------------------------- cruise line marks
+static const int MARK = LINE_LOGO_SIZE;   // 36 px square next to ship names
+static const int MARK_GAP = 10;
+
+static void normKey(const char *in, char *out, size_t n) {
+  size_t o = 0;
+  for (; in && *in && o < n - 1; in++) {
+    char ch = *in;
+    if (ch >= 'A' && ch <= 'Z') ch += 32;
+    if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) out[o++] = ch;
+  }
+  out[o] = 0;
+}
+
+struct Abbr { const char *key, *abbr; };
+static const Abbr ABBRS[] = {
+    {"hollandamerica", "HAL"}, {"norwegian", "NCL"},  {"celebrity", "CEL"}, {"princess", "PCL"},
+    {"silversea", "SIL"},      {"oceania", "OCE"},    {"regent", "RSS"},    {"carnival", "CCL"},
+    {"tui", "TUI"},            {"ponant", "PON"},     {"windstar", "WSC"},  {"cunard", "CUN"},
+    {"phoenix", "PHX"},        {"azamara", "AZA"},    {"explora", "EXP"},   {"pocruises", "P&O"},
+    {"saga", "SGA"},           {"seabourn", "SBN"},   {"royalcaribbean", "RCI"}, {"msc", "MSC"},
+    {"viking", "VIK"},         {"disney", "DCL"},     {"virgin", "VV"},     {"hapag", "HLC"},
+    {"aida", "AID"},           {"crystal", "CRY"},    {"ambassador", "AMB"}, {"fredolsen", "FOC"},
+    {"lindblad", "LEX"},       {"hurtigruten", "HX"}, {"scenic", "SCN"},    {"marella", "MAR"},
+    {"costa", "CST"},          {"vikingocean", "VIK"},
+};
+
+static bool startsWith(const char *s, const char *p) { return strncmp(s, p, strlen(p)) == 0; }
+
+// Short badge text for a cruise line: known abbreviation, else initials.
+static void lineAbbr(const char *line, char *out, size_t n) {
+  char k[64];
+  normKey(line, k, sizeof k);
+  for (const Abbr &a : ABBRS)
+    if (startsWith(k, a.key)) { snprintf(out, n, "%s", a.abbr); return; }
+  // initials of words, skipping generic ones
+  size_t o = 0;
+  const char *p = line ? line : "";
+  while (*p && o < 3 && o < n - 1) {
+    while (*p == ' ') p++;
+    const char *w = p;
+    while (*p && *p != ' ') p++;
+    size_t len = p - w;
+    if (!len) break;
+    if ((len == 6 && !strncmp(w, "Cruise", 6)) || (len == 7 && !strncmp(w, "Cruises", 7)) ||
+        (len == 4 && !strncmp(w, "Line", 4)) || (len == 5 && !strncmp(w, "Ocean", 5)))
+      continue;
+    char ch = w[0];
+    if (ch >= 'a' && ch <= 'z') ch -= 32;
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) out[o++] = ch;
+  }
+  out[o] = 0;
+  if (!o) snprintf(out, n, "?");
+}
+
+static const uint8_t *findLineLogo(const char *line) {
+  char k[64];
+  normKey(line, k, sizeof k);
+  for (int i = 0; i < LINE_LOGO_COUNT; i++)
+    if (LINE_LOGOS[i].key && startsWith(k, LINE_LOGOS[i].key)) return LINE_LOGOS[i].data;
+  return nullptr;
+}
+
+// Logo if we have one, otherwise a black badge with the abbreviation.
+static void drawLineMark(Canvas4C &c, int x, int y, const char *line) {
+  if (const uint8_t *logo = findLineLogo(line)) {
+    c.fillRect(x, y, MARK, MARK, C_WHITE);
+    c.drawImage4C(x, y, logo, MARK, MARK, 0xFF);
+    return;
+  }
+  char ab[8];
+  lineAbbr(line, ab, sizeof ab);
+  c.fillRoundRect(x, y, MARK, MARK, 5, C_BLACK);
+  c.setFont(F_BADGE);
+  int16_t x1, y1;
+  uint16_t w, h;
+  c.getTextBounds(ab, 0, 0, &x1, &y1, &w, &h);
+  c.setTextColor(C_WHITE);
+  c.setCursor(x + (MARK - (int)w) / 2 - x1, y + (MARK - (int)h) / 2 - y1);
+  c.print(ab);
+}
+
 // ----------------------------------------------------------------- pieces
 static void drawLogoSlot(Canvas4C &c, int x, int y, const uint8_t *logo) {
   if (logo) {
@@ -177,8 +262,10 @@ static void drawHero(Canvas4C &c, int x, int baseline, long value, const char *u
 static void drawCallSummary(Canvas4C &c, int x, int y, int maxW, JsonObject call) {
   // y = baseline of ship name; two detail lines below
   char buf[96], a[16], d[16], pax[16], date[24], fit[96];
-  fitText(c, F_HEAD, call["ship"] | "Unknown ship", maxW, fit, sizeof fit);
-  text(c, x, y, F_HEAD, C_BLACK, fit);
+  drawLineMark(c, x, y - 26, call["line"] | "");
+  int tx = x + MARK + MARK_GAP;
+  fitText(c, F_HEAD, call["ship"] | "Unknown ship", maxW - MARK - MARK_GAP, fit, sizeof fit);
+  text(c, tx, y, F_HEAD, C_BLACK, fit);
 
   long p = call["pax"] | 0L;
   fmtThousands(p, pax, sizeof pax);
@@ -280,13 +367,14 @@ static void drawUpcomingCard(Canvas4C &c, JsonArray upcoming, long todayNum, Jso
     if (!parseDate(call["date"] | "", d) || dayNum(d) <= todayNum) continue;
     if (call == skip) continue;
     char date[24], a[16], line[64], fit[64];
+    const int tx = CARD_X + 18 + MARK + MARK_GAP, tw = CARD_X + CARD_W - 16 - tx;
     fmtShortDate(d, date, sizeof date);
     fmtTime(call["arrive"] | (const char *)nullptr, a, sizeof a);
-    fitText(c, F_SMALL, call["ship"] | "?", CARD_W - 36, fit, sizeof fit);
+    drawLineMark(c, CARD_X + 18, y - 12, call["line"] | "");
     snprintf(line, sizeof line, "%s  %s", date, a);
-    text(c, CARD_X + 18, y, F_SMALL, C_RED, line);
-    fitText(c, F_HEAD, call["ship"] | "?", CARD_W - 36, fit, sizeof fit);
-    text(c, CARD_X + 18, y + 30, F_HEAD, C_BLACK, fit);
+    text(c, tx, y, F_SMALL, C_RED, line);
+    fitText(c, F_HEAD, call["ship"] | "?", tw, fit, sizeof fit);
+    text(c, tx, y + 28, F_HEAD, C_BLACK, fit);
     y += 64;
     if (++shown == 3) break;
   }
@@ -301,14 +389,17 @@ static void drawTodayCard(Canvas4C &c, JsonArray todays) {
   int y = CARD_Y + 72, shown = 0;
   for (JsonObject s : todays) {
     char fit[64], a[16], d[16], pax[16], buf[64];
-    fitText(c, F_HEAD, s["ship"] | "?", CARD_W - 36, fit, sizeof fit);
-    text(c, CARD_X + 18, y, F_HEAD, C_BLACK, fit);
+    const int tx = CARD_X + 18 + MARK + MARK_GAP, tw = CARD_X + CARD_W - 16 - tx;
+    drawLineMark(c, CARD_X + 18, y - 22, s["line"] | "");
+    fitText(c, F_HEAD, s["ship"] | "?", tw, fit, sizeof fit);
+    text(c, tx, y, F_HEAD, C_BLACK, fit);
     fmtTime(s["arrive"] | (const char *)nullptr, a, sizeof a);
     fmtTime(s["depart"] | (const char *)nullptr, d, sizeof d);
     fmtThousands(s["pax"] | 0L, pax, sizeof pax);
     snprintf(buf, sizeof buf, "%s - %s  |  %s guests", a, d, pax);
-    fitText(c, F_SMALL, buf, CARD_W - 36, fit, sizeof fit);
-    text(c, CARD_X + 18, y + 26, F_SMALL, C_BLACK, fit);
+    if (textW(c, F_SMALL, buf) > tw) snprintf(buf, sizeof buf, "%s - %s  |  %s", a, d, pax);
+    fitText(c, F_SMALL, buf, tw, fit, sizeof fit);
+    text(c, tx, y + 24, F_SMALL, C_BLACK, fit);
     y += 64;
     if (++shown == 3) break;
   }

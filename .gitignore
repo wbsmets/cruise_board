@@ -5,3 +5,4 @@ __pycache__/
 firmware/cruise_board/config.h
 firmware/tools/preview/preview
 firmware/cruise_board/logos_preview.png
+firmware/cruise_board/line_logos_preview.png

@@ -65,6 +65,18 @@ don't disappear. Colours a logo barely uses are dropped automatically, so soft e
 This rewrites `cruise_board/logos.h` (80 x 80 px each, mapped to the four panel colours) and
 saves `logos_preview.png` so you can check them. Simple, bold logos work best. Use `--dither` for photos.
 
+## Cruise line logos
+
+Each ship name gets a 36 x 36 mark for its cruise line. By default that's a black badge with a short
+code (HAL, NCL, CEL, PCL ...; unknown lines get their initials). To use real logos, put images in
+`cruise-logos/` (see the README there) and run:
+
+```bash
+python firmware/tools/linelogos2epd.py cruise-logos/
+```
+
+This rewrites `cruise_board/line_logos.h`. Any line with a file shows its logo; the rest keep badges.
+
 ## Previewing on a computer
 
 `tools/preview/` compiles the drawing code on a Mac/Linux machine and renders a screen image from any
@@ -82,5 +94,6 @@ firmware/tools/preview/preview docs/schedule.json "2026-12-05 14:05" out.ppm
 - `cruise_board.ino`: Wi-Fi, clock, download/cache, battery, deep sleep
 - `dashboard_ui.cpp/.h`: all drawing (layout lives here)
 - `Canvas4C.h`: Adafruit GFX surface in the panel's 2-bit, 4-colour format
+- `line_logos.h`: cruise line logos (generated); badges are drawn in `dashboard_ui.cpp`
 - `fonts/`: Inter (SIL Open Font License), converted with Adafruit's fontconvert
 - `EPD_3in97g.*`, `DEV_Config.*`, `Debug.h`: Waveshare's driver, pins set for the XIAO
