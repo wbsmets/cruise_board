@@ -504,6 +504,107 @@ static void drawWeekStrip(Canvas4C &c, JsonArray upcoming, long todayNum) {
   }
 }
 
+
+// ----------------------------------------------------------------- off-season voyage strip
+// A ship sails from the left (end of last season) toward a lighthouse on the
+// right (first ship of the new season). Its position = share of the off-season
+// that has passed.
+static const int SEA_Y = 456;          // calm-water baseline
+static const int SHORE_X = 690;        // where the rocks begin
+
+static void thickLine(Canvas4C &c, int x0, int y0, int x1, int y1, uint16_t col) {
+  for (int k = 0; k < 3; k++) c.drawLine(x0, y0 + k, x1, y1 + k, col);
+}
+
+// Breaking waves like the sketch: a slow rise to a crest, then a curl dropping
+// back to the waterline. Drawn from x0 to x1.
+static void drawWaves(Canvas4C &c, int x0, int x1) {
+  const int P = 52, A = 20;            // wave length and height
+  int px = x0, py = SEA_Y;
+  for (int x = x0; x <= x1; x++) {
+    float t = (float)((x - x0) % P) / P;          // 0..1 within one wave
+    float h;
+    if (t < 0.35f) h = 0;                          // flat trough
+    else if (t < 0.86f) { float u = (t - 0.35f) / 0.51f; h = u * u; }  // rise
+    else h = 1.0f - (t - 0.86f) / 0.14f;           // steep front
+    int y = SEA_Y - (int)(h * A);
+    thickLine(c, px, py, x, y, C_BLACK);
+    px = x; py = y;
+  }
+  // curl at each crest, tipping forward like the sketch
+  for (int x = x0 + (int)(P * 0.86f); x <= x1; x += P) {
+    thickLine(c, x, SEA_Y - A, x + 7, SEA_Y - A + 3, C_BLACK);
+    thickLine(c, x + 7, SEA_Y - A + 3, x + 6, SEA_Y - A + 9, C_BLACK);
+  }
+}
+
+// Cruise ship facing right; (x, y) = left end of the waterline. ~96 x 52 px.
+static void drawShip(Canvas4C &c, int x, int y) {
+  const int L = 96;
+  // clear the sea behind the ship
+  c.fillRect(x - 4, y - 54, L + 14, 58, C_WHITE);
+  // hull: flat stern on the left, raked bow on the right
+  c.fillTriangle(x, y - 22, x + L + 8, y - 22, x + 6, y, C_BLACK);
+  c.fillTriangle(x + 6, y, x + L + 8, y - 22, x + L - 6, y, C_BLACK);
+  c.fillRect(x + 4, y - 15, L - 2, 3, C_RED);                  // red stripe
+  // superstructure with windows
+  c.fillRect(x + 12, y - 34, L - 26, 12, C_WHITE);
+  c.drawRect(x + 12, y - 34, L - 26, 12, C_BLACK);
+  for (int wx = x + 17; wx < x + L - 18; wx += 8) c.fillRect(wx, y - 30, 4, 4, C_BLACK);
+  c.fillRect(x + 22, y - 42, L - 50, 8, C_WHITE);
+  c.drawRect(x + 22, y - 42, L - 50, 8, C_BLACK);
+  // two funnels, red with black tops
+  for (int fx : {x + 32, x + 52}) {
+    c.fillRect(fx, y - 54, 10, 13, C_RED);
+    c.drawRect(fx, y - 54, 10, 13, C_BLACK);
+    c.fillRect(fx, y - 54, 10, 4, C_BLACK);
+  }
+}
+
+// Rocky point with a red-and-white striped lighthouse and a yellow beam.
+static void drawLighthouse(Canvas4C &c) {
+  const int base = H - 2;
+  // low rocky point at the waterline
+  c.fillTriangle(SHORE_X + 2, base, SHORE_X + 30, SEA_Y + 2, SHORE_X + 48, base, C_BLACK);
+  c.fillRoundRect(SHORE_X + 26, SEA_Y - 4, 46, 30, 9, C_BLACK);
+  c.fillRoundRect(SHORE_X + 56, SEA_Y - 12, W - SHORE_X - 58, 40, 11, C_BLACK);
+  // tower: tapered, bold red and white bands, standing on the rocks
+  const int cx = W - 46, top = 404, bottom = SEA_Y - 11;
+  for (int y = top; y <= bottom; y++) {
+    float f = (float)(y - top) / (bottom - top);
+    int half = 7 + (int)(f * 5);
+    bool red = ((y - top) / 8) % 2 == 0;
+    c.drawFastHLine(cx - half, y, half * 2 + 1, red ? C_RED : C_WHITE);
+    c.drawPixel(cx - half, y, C_BLACK);
+    c.drawPixel(cx + half, y, C_BLACK);
+  }
+  c.drawFastHLine(cx - 12, bottom, 25, C_BLACK);
+  // gallery, lamp room, cap
+  c.fillRect(cx - 10, top - 3, 21, 3, C_BLACK);
+  c.fillRect(cx - 6, top - 11, 13, 8, C_YELLOW);
+  c.drawRect(cx - 6, top - 11, 13, 8, C_BLACK);
+  c.fillTriangle(cx - 8, top - 11, cx + 8, top - 11, cx, top - 18, C_BLACK);
+  // beam toward the incoming ship
+  c.fillTriangle(cx - 7, top - 7, cx - 140, top - 17, cx - 140, top + 5, C_YELLOW);
+}
+
+static void drawVoyageStrip(Canvas4C &c, long startDay, long arriveDay, long todayNum,
+                            const char *arriveLabel, const char *startLabel) {
+  hline(c, 28, STRIP_TOP, W - 56, 1, C_BLACK);
+  float frac = arriveDay > startDay ? (float)(todayNum - startDay) / (arriveDay - startDay) : 1.0f;
+  if (frac < 0) frac = 0;
+  if (frac > 1) frac = 1;
+
+  drawWaves(c, 20, SHORE_X + 20);
+  drawLighthouse(c);
+  const int shipW = 104, x0 = 24, x1 = SHORE_X - shipW - 18;
+  drawShip(c, x0 + (int)(frac * (x1 - x0)), SEA_Y);
+
+  // captions under the water
+  text(c, 28, 474, F_SMALL, C_BLACK, startLabel);
+  textR(c, SHORE_X - 8, 474, F_SMALL, C_BLACK, arriveLabel);
+}
+
 // ----------------------------------------------------------------- entry points
 void drawDashboard(Canvas4C &c, JsonDocument &doc, const struct tm &now, const DashStatus &st) {
   c.fillScreen(C_WHITE);
@@ -547,9 +648,20 @@ void drawDashboard(Canvas4C &c, JsonDocument &doc, const struct tm &now, const D
     drawSeasonCard(c, doc, seasonYear);
   }
 
-  if (inSeason) drawWeekStrip(c, upcoming, todayNum);
-  else drawMonthStrip(c, doc["season"]["by_month"].as<JsonArray>(),
-                      today.y == seasonYear ? today.m : 0);
+  if (inSeason) {
+    drawWeekStrip(c, upcoming, todayNum);
+  } else if (days >= 0) {
+    // voyage from the end of last season to the first ship of the new one
+    YMD vs{nd.y - 1, 11, 1};                       // default: Nov 1 of the year before
+    parseDate(doc["voyage_start"] | "", vs);
+    char a[32], b[32];
+    snprintf(a, sizeof a, "%.3s %d: first ship", MONTHS[nd.m - 1], nd.d);
+    snprintf(b, sizeof b, "%.3s %d: last ship", MONTHS[vs.m - 1], vs.d);
+    drawVoyageStrip(c, dayNum(vs), dayNum(nd), todayNum, a, b);
+  } else {
+    drawMonthStrip(c, doc["season"]["by_month"].as<JsonArray>(),
+                   today.y == seasonYear ? today.m : 0);
+  }
 }
 
 void drawMessage(Canvas4C &c, const char *title, const char *line1, const char *line2) {

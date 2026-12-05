@@ -36,8 +36,11 @@ Serial Monitor (115200) shows `[wifi]`, `[http]` and `[sleep]` lines on every wa
 ## How it behaves
 
 - **Refresh times:** 12:05 AM, 6:05 AM, 12:05 PM and 6:05 PM Charlottetown time (`REFRESH_HOURS` in `config.h`).
-- **Off-season** (no ship within 14 days): countdown to the first ship, season totals, ships per month.
-  Months the source hasn't listed in full yet show `19+` or `?`.
+- **Off-season** (no ship within 14 days): countdown to the first ship and season totals. The bottom
+  strip shows a ship sailing from last season's final call (left) toward a striped lighthouse (right);
+  its position is the share of the off-season that has passed. The start date comes from
+  `voyage_start` in schedule.json (set `previous_season_end` in `data/overrides.json` until the
+  scraper has seen a full season).
 - **In season:** today's ships and passengers, or a countdown to the next ship, plus the next 7 days.
 - **No Wi-Fi:** shows the last downloaded schedule (kept in flash) and `OFFLINE` in the header.
   Dates and countdowns still update from the XIAO's own clock.

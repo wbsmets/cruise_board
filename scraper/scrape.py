@@ -267,7 +267,14 @@ def _by_month(season: list[dict], complete_until: str | None = None) -> list[dic
     return out
 
 
-def build_dashboard(calls: list[dict], now: datetime, next12: dict | None = None) -> dict:
+def _voyage_start(calls: list[dict], today: date, fallback: str | None) -> str | None:
+    """Last call before today (end of the previous season), else the manual setting."""
+    past = [c["date"] for c in calls if c["date"] < today.isoformat()]
+    return past[-1] if past else fallback
+
+
+def build_dashboard(calls: list[dict], now: datetime, next12: dict | None = None,
+                    voyage_start: str | None = None) -> dict:
     today = now.date()
     t = today.isoformat()
     upcoming = [c for c in calls if c["date"] >= t]
@@ -320,6 +327,8 @@ def build_dashboard(calls: list[dict], now: datetime, next12: dict | None = None
         # Site's own 12-month total. The detailed list only covers the next 50 calls,
         # so use this for headline numbers when "listed_calls" is lower.
         "next_12_months": next12,
+        # start of the off-season "voyage" graphic: the last call before the next one
+        "voyage_start": _voyage_start(calls, today, voyage_start),
         "listed_calls": len(upcoming),
         "last_season": ({"year": season_year - 1, "calls": len(last_year),
                          "pax_total": sum(c["pax"] or 0 for c in last_year)} if last_year else None),
@@ -359,7 +368,8 @@ def main() -> int:
     calls = apply_overrides(calls)
     history = merge_history(calls, now.date())
     next12 = next((h for h in map(parse_headline, pages) if h), None)
-    dash = build_dashboard(history, now, next12)
+    ov = json.loads(OVERRIDES_JSON.read_text()) if OVERRIDES_JSON.exists() else {}
+    dash = build_dashboard(history, now, next12, ov.get("previous_season_end"))
 
     print(f"parsed {len(calls)} calls from {len(pages)} page(s): "
           f"{calls[0].date} -> {calls[-1].date}")
