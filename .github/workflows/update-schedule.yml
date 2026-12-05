@@ -1,0 +1,28 @@
+name: Update cruise schedule
+
+on:
+  schedule:
+    - cron: "17 9 * * *"     # daily, ~5-6 AM Atlantic time
+  workflow_dispatch: {}       # "Run workflow" button for manual runs
+
+permissions:
+  contents: write
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Scrape and build schedule.json
+        run: python scraper/scrape.py
+      - name: Commit if changed
+        run: |
+          git config user.name "schedule-bot"
+          git config user.email "schedule-bot@users.noreply.github.com"
+          git add docs/schedule.json data/history.json
+          git diff --cached --quiet || git commit -m "Update cruise schedule $(date -u +%F)"
+          git push
