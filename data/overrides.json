@@ -1,0 +1,11 @@
+{
+  "_help": "Manual corrections applied after every scrape. Dates are YYYY-MM-DD, times HH:MM (24h, Atlantic time). Delete the example entries' leading underscore keys to use them.",
+  "remove": [],
+  "edit": [],
+  "add": [],
+  "_examples": {
+    "remove": [{"ship": "Norwegian Pearl", "date": "2027-10-05"}],
+    "edit": [{"ship": "Volendam", "date": "2027-05-24", "depart": "18:00"}],
+    "add": [{"ship": "Example Ship", "line": "Example Line", "date": "2027-07-01", "arrive": "08:00", "depart": "17:00", "pax": 2000}]
+  }
+}
