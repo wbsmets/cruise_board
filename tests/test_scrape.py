@@ -71,6 +71,13 @@ def test_dashboard_offseason():
     assert d["season"]["busiest_day"]["date"] == "2027-06-02"
     assert d["season"]["multi_ship_days"] == 1
     assert len(d["next7"]) == 7 and d["today"]["ships"] == []
+    assert d["voyage_start"] is None
+    d2 = scrape.build_dashboard(hist, datetime(2026, 12, 5, 6, 0, tzinfo=scrape.PORT_TZ),
+                                voyage_start="2026-11-01")
+    assert d2["voyage_start"] == "2026-11-01"
+    d3 = scrape.build_dashboard(hist, datetime(2027, 12, 5, 6, 0, tzinfo=scrape.PORT_TZ),
+                                voyage_start="2026-11-01")
+    assert d3["voyage_start"] == "2027-11-02"   # learned from history
     months = {m["m"]: m["calls"] for m in d["season"]["by_month"]}
     assert months[5] == 1 and months[6] == 2 and months[8] == 0 and months[11] == 1
 

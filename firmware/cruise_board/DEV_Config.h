@@ -50,7 +50,7 @@
 #define EPD_MOSI_PIN D10   // XIAO D10 (MOSI)
 #define EPD_CS_PIN   D7
 #define EPD_RST_PIN  D2
-#define EPD_DC_PIN   D3
+#define EPD_DC_PIN   D6    // moved from D3: D3 is the button (one of the few wake-up pins)
 #define EPD_BUSY_PIN D5
 
 /**
