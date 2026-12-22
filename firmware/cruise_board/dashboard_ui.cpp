@@ -243,12 +243,22 @@ static void drawBattery(Canvas4C &c, int x, int baseline, int pct) {
   c.fillRect(x + 2, y + 2, fill, h - 4, pct <= 15 ? C_RED : C_BLACK);
 }
 
-static void drawHeader(Canvas4C &c, const struct tm &now, const DashStatus &st) {
+// Header band: logos in the corners, title, one line under it, rule below.
+static void drawHeaderBand(Canvas4C &c, const char *title, const char *line, uint16_t lineCol,
+                           const char *flag, int battPct) {
   const int ly = (92 - LOGO_H) / 2;           // centred in the header band
   drawLogoSlot(c, 12, ly, LOGO_LEFT);
   drawLogoSlot(c, W - 12 - LOGO_W, ly, LOGO_RIGHT);
-  textC(c, W / 2, 46, F_HEAD, C_BLACK, "PORT OF CHARLOTTETOWN");
+  textC(c, W / 2, 46, F_HEAD, C_BLACK, title);
+  int w = textW(c, F_SMALL, line) + (flag ? textW(c, F_SMALL, flag) : 0) + (battPct >= 0 ? 44 : 0);
+  int x = W / 2 - w / 2;
+  x = text(c, x, 76, F_SMALL, lineCol, line);
+  if (flag) x = text(c, x, 76, F_SMALL, C_RED, flag);
+  if (battPct >= 0) drawBattery(c, x + 14, 76, battPct);
+  hline(c, 0, 92, W, 3, C_BLACK);
+}
 
+static void drawHeader(Canvas4C &c, const struct tm &now, const DashStatus &st) {
   // date line: "Saturday, December 5  |  Updated 6:05 AM" [+ OFFLINE] [+ battery]
   char line[80], t[16], hhmm[8];
   snprintf(hhmm, sizeof hhmm, "%02d:%02d", now.tm_hour, now.tm_min);
@@ -259,14 +269,7 @@ static void drawHeader(Canvas4C &c, const struct tm &now, const DashStatus &st) 
     snprintf(line, sizeof line, "Clock not set yet");
   // one status flag at most: low battery matters more than being offline
   const char *flag = st.lowBattery ? "  LOW BATTERY" : st.offline ? "  OFFLINE" : nullptr;
-  int w = textW(c, F_SMALL, line) + (flag ? textW(c, F_SMALL, flag) : 0) +
-          (st.batteryPct >= 0 ? 44 : 0);
-  int x = W / 2 - w / 2;
-  x = text(c, x, 76, F_SMALL, C_BLACK, line);
-  if (flag) x = text(c, x, 76, F_SMALL, C_RED, flag);
-  if (st.batteryPct >= 0) drawBattery(c, x + 14, 76, st.batteryPct);
-
-  hline(c, 0, 92, W, 3, C_BLACK);
+  drawHeaderBand(c, "PORT OF CHARLOTTETOWN", line, C_BLACK, flag, st.batteryPct);
 }
 
 // Big number + unit on one baseline, e.g. "170" "days"
@@ -517,102 +520,135 @@ static void drawWeekStrip(Canvas4C &c, JsonArray upcoming, long todayNum) {
 static const int SEA_Y = 442;          // mean waterline (raised to leave room for captions)
 static const int SHORE_X = 690;        // where the rocks begin
 
-static void thickLine(Canvas4C &c, int x0, int y0, int x1, int y1, uint16_t col) {
-  for (int k = 0; k < 3; k++) c.drawLine(x0, y0 + k, x1, y1 + k, col);
+static void thickLine(Canvas4C &c, int x0, int y0, int x1, int y1, uint16_t col, int t = 3) {
+  for (int k = 0; k < t; k++) c.drawLine(x0, y0 + k, x1, y1 + k, col);
 }
 
 // Rolling swells: a smooth wave line, with a second, smaller swell line below
-// it for depth. Drawn from x0 to x1.
-static void drawWaves(Canvas4C &c, int x0, int x1) {
-  const float P = 64.0f, A = 6.0f;      // wave length and height
-  int px = x0, py = SEA_Y;
+// it for depth. Drawn from x0 to x1 around the waterline seaY; s = scale.
+static void drawWaves(Canvas4C &c, int x0, int x1, int seaY = SEA_Y, int s = 1) {
+  const float P = 64.0f * s, A = 6.0f * s;      // wave length and height
+  int px = x0, py = seaY;
   for (int x = x0; x <= x1; x++) {
     // sharpened sine: rounder crests, slightly flatter troughs
-    float s = sinf((x - x0) * 6.2832f / P);
-    float h = s > 0 ? s : s * 0.6f;
-    int y = SEA_Y - (int)lroundf(h * A);
-    thickLine(c, px, py, x, y, C_BLACK);
+    float v = sinf((x - x0) * 6.2832f / P);
+    float h = v > 0 ? v : v * 0.6f;
+    int y = seaY - (int)lroundf(h * A);
+    thickLine(c, px, py, x, y, C_BLACK, s == 1 ? 3 : 2 * s + 1);
     px = x; py = y;
   }
   // background swell, half a wave out of step, in short strokes
-  for (int x = x0 + 20; x + 22 <= x1; x += 64) {
-    int qx = x, qy = SEA_Y + 11;
-    for (int k = 0; k <= 22; k++) {
-      float s = sinf(k * 3.1416f / 22);
-      int y = SEA_Y + 11 - (int)lroundf(s * 3);
-      c.drawLine(qx, qy, x + k, y, C_BLACK);
-      c.drawLine(qx, qy + 1, x + k, y + 1, C_BLACK);
+  const int step = 64 * s, len = 22 * s, dy = 11 * s;
+  for (int x = x0 + 20 * s; x + len <= x1; x += step) {
+    int qx = x, qy = seaY + dy;
+    for (int k = 0; k <= len; k++) {
+      float v = sinf(k * 3.1416f / len);
+      int y = seaY + dy - (int)lroundf(v * 3 * s);
+      for (int t = 0; t < 2 * s; t++) c.drawLine(qx, qy + t, x + k, y + t, C_BLACK);
       qx = x + k; qy = y;
     }
   }
 }
 
-// Cruise ship facing right; (x, y) = left end of the waterline. ~96 x 52 px.
-static void drawShip(Canvas4C &c, int x, int y) {
-  const int L = 96;
+// Cruise ship facing right; (x, y) = left end of the waterline. ~104 x 54 px at s = 1.
+static void drawShip(Canvas4C &c, int x, int y, int s = 1) {
+  const int L = 96 * s;
   // clear the sea behind the ship
-  c.fillRect(x - 4, y - 54, L + 14, 60, C_WHITE);
+  c.fillRect(x - 4 * s, y - 54 * s, L + 14 * s, 60 * s, C_WHITE);
   // hull: flat stern on the left, raked bow on the right
-  c.fillTriangle(x, y - 22, x + L + 8, y - 22, x + 6, y, C_BLACK);
-  c.fillTriangle(x + 6, y, x + L + 8, y - 22, x + L - 6, y, C_BLACK);
-  c.fillRect(x + 4, y - 15, L - 2, 3, C_RED);                  // red stripe
+  c.fillTriangle(x, y - 22 * s, x + L + 8 * s, y - 22 * s, x + 6 * s, y, C_BLACK);
+  c.fillTriangle(x + 6 * s, y, x + L + 8 * s, y - 22 * s, x + L - 6 * s, y, C_BLACK);
+  c.fillRect(x + 4 * s, y - 15 * s, L - 2 * s, 3 * s, C_RED);                  // red stripe
   // superstructure with windows
-  c.fillRect(x + 12, y - 34, L - 26, 12, C_WHITE);
-  c.drawRect(x + 12, y - 34, L - 26, 12, C_BLACK);
-  for (int wx = x + 17; wx < x + L - 18; wx += 8) c.fillRect(wx, y - 30, 4, 4, C_BLACK);
-  c.fillRect(x + 22, y - 42, L - 50, 8, C_WHITE);
-  c.drawRect(x + 22, y - 42, L - 50, 8, C_BLACK);
+  c.fillRect(x + 12 * s, y - 34 * s, L - 26 * s, 12 * s, C_WHITE);
+  for (int k = 0; k < s; k++) c.drawRect(x + 12 * s + k, y - 34 * s + k, L - 26 * s - 2 * k, 12 * s - 2 * k, C_BLACK);
+  for (int wx = x + 17 * s; wx < x + L - 18 * s; wx += 8 * s) c.fillRect(wx, y - 30 * s, 4 * s, 4 * s, C_BLACK);
+  c.fillRect(x + 22 * s, y - 42 * s, L - 50 * s, 8 * s, C_WHITE);
+  for (int k = 0; k < s; k++) c.drawRect(x + 22 * s + k, y - 42 * s + k, L - 50 * s - 2 * k, 8 * s - 2 * k, C_BLACK);
   // two funnels, red with black tops
-  for (int fx : {x + 32, x + 52}) {
-    c.fillRect(fx, y - 54, 10, 13, C_RED);
-    c.drawRect(fx, y - 54, 10, 13, C_BLACK);
-    c.fillRect(fx, y - 54, 10, 4, C_BLACK);
+  for (int fx : {x + 32 * s, x + 52 * s}) {
+    c.fillRect(fx, y - 54 * s, 10 * s, 13 * s, C_RED);
+    for (int k = 0; k < s; k++) c.drawRect(fx + k, y - 54 * s + k, 10 * s - 2 * k, 13 * s - 2 * k, C_BLACK);
+    c.fillRect(fx, y - 54 * s, 10 * s, 4 * s, C_BLACK);
   }
 }
 
 // Rocky headland with a flat top, a red-and-white striped lighthouse standing
 // fully on it, and a yellow beam pointing back at the incoming ship.
-static void drawLighthouse(Canvas4C &c) {
-  const int cx = W - 44;                    // lighthouse centre
-  const int plateau = SEA_Y - 12;           // flat rock top the tower stands on
-  const int capL = cx - 24;                 // left edge of the flat top
+// cx = lighthouse centre, seaY = waterline, s = scale, beam = beam length.
+static void drawLighthouse(Canvas4C &c, int cx = W - 44, int seaY = SEA_Y, int s = 1, int beam = 140) {
+  const int plateau = seaY - 12 * s;        // flat rock top the tower stands on
+  const int capL = cx - 24 * s;             // left edge of the flat top
   // headland: flat top, sloping face down to the water, one boulder at the foot
   c.fillRect(capL, plateau, W - capL, H - plateau, C_BLACK);
-  c.fillTriangle(capL, plateau, capL - 18, H, capL, H, C_BLACK);
-  c.fillRoundRect(capL - 30, SEA_Y + 6, 26, H - SEA_Y, 8, C_BLACK);
+  c.fillTriangle(capL, plateau, capL - 18 * s, H, capL, H, C_BLACK);
+  c.fillRoundRect(capL - 30 * s, seaY + 6 * s, 26 * s, H - seaY, 8 * s, C_BLACK);
   // tower: tapered, bold red and white bands
-  const int top = 398, bottom = plateau - 1;
+  const int top = seaY - 44 * s, bottom = plateau - 1;
   for (int y = top; y <= bottom; y++) {
     float f = (float)(y - top) / (bottom - top);
-    int half = 7 + (int)(f * 5);
-    bool red = ((y - top) / 8) % 2 == 0;
-    c.drawFastHLine(cx - half, y, half * 2 + 1, red ? C_RED : C_WHITE);
-    c.drawPixel(cx - half, y, C_BLACK);
-    c.drawPixel(cx + half, y, C_BLACK);
+    int half = 7 * s + (int)(f * 5 * s);
+    bool red = ((y - top) / (8 * s)) % 2 == 0;
+    c.drawFastHLine(cx - half, y, half * 2 + 1, C_BLACK);
+    c.drawFastHLine(cx - half + s, y, half * 2 + 1 - 2 * s, red ? C_RED : C_WHITE);
   }
   // gallery, lamp room, cap
-  c.fillRect(cx - 10, top - 3, 21, 3, C_BLACK);
-  c.fillRect(cx - 6, top - 11, 13, 8, C_YELLOW);
-  c.drawRect(cx - 6, top - 11, 13, 8, C_BLACK);
-  c.fillTriangle(cx - 8, top - 11, cx + 8, top - 11, cx, top - 18, C_BLACK);
+  c.fillRect(cx - 10 * s, top - 3 * s, 21 * s, 3 * s, C_BLACK);
+  c.fillRect(cx - 6 * s, top - 11 * s, 13 * s, 8 * s, C_YELLOW);
+  for (int k = 0; k < s; k++) c.drawRect(cx - 6 * s + k, top - 11 * s + k, 13 * s - 2 * k, 8 * s - 2 * k, C_BLACK);
+  c.fillTriangle(cx - 8 * s, top - 11 * s, cx + 8 * s, top - 11 * s, cx, top - 18 * s, C_BLACK);
   // beam toward the incoming ship
-  c.fillTriangle(cx - 7, top - 7, cx - 140, top - 17, cx - 140, top + 5, C_YELLOW);
+  c.fillTriangle(cx - 7 * s, top - 7 * s, cx - beam, top - 17 * s, cx - beam, top + 5 * s, C_YELLOW);
+}
+
+static float voyageFrac(long startDay, long arriveDay, long todayNum) {
+  float frac = arriveDay > startDay ? (float)(todayNum - startDay) / (arriveDay - startDay) : 1.0f;
+  return frac < 0 ? 0 : frac > 1 ? 1 : frac;
 }
 
 static void drawVoyageStrip(Canvas4C &c, long startDay, long arriveDay, long todayNum,
                             const char *arriveLabel, const char *startLabel) {
-  float frac = arriveDay > startDay ? (float)(todayNum - startDay) / (arriveDay - startDay) : 1.0f;
-  if (frac < 0) frac = 0;
-  if (frac > 1) frac = 1;
-
+  float frac = voyageFrac(startDay, arriveDay, todayNum);
   drawWaves(c, 20, W - 80);
   drawLighthouse(c);
   const int shipW = 104, x0 = 24, x1 = W - 110 - shipW;
   drawShip(c, x0 + (int)(frac * (x1 - x0)), SEA_Y + 3);
 
   // captions under the water
-  text(c, 28, 474, F_SMALL, C_BLACK, startLabel);
-  textR(c, W - 112, 474, F_SMALL, C_BLACK, arriveLabel);
+  if (startLabel) text(c, 28, 474, F_SMALL, C_BLACK, startLabel);
+  if (arriveLabel) textR(c, W - 112, 474, F_SMALL, C_BLACK, arriveLabel);
+}
+
+// Crescent moon and a few stars, for the night-time sleep scene.
+static void drawStar(Canvas4C &c, int x, int y, int r, uint16_t col) {
+  c.drawFastHLine(x - r, y, 2 * r + 1, col);
+  c.drawFastVLine(x, y - r, 2 * r + 1, col);
+  c.drawFastHLine(x - r / 2, y - 1, r + 1, col);
+  c.drawFastHLine(x - r / 2, y + 1, r + 1, col);
+}
+
+static void drawMoon(Canvas4C &c, int x, int y, int r) {
+  c.fillCircle(x, y, r, C_BLACK);
+  c.fillCircle(x, y, r - 2, C_YELLOW);
+  c.fillCircle(x + r / 2 + 2, y - r / 3, r - 1, C_WHITE);   // bite out of it: a crescent
+}
+
+// The same scene at double size, filling the bottom of the sleep screen.
+static const int BIG_SEA_Y = 430;
+static void drawBigScene(Canvas4C &c, float frac, const char *startLabel, const char *arriveLabel) {
+  const int s = 2, cx = W - 70;
+  drawMoon(c, 404, 288, 17);
+  drawStar(c, 250, 282, 5, C_BLACK);
+  drawStar(c, 318, 304, 3, C_BLACK);
+  drawStar(c, 150, 296, 4, C_BLACK);
+  drawWaves(c, 20, W - 100, BIG_SEA_Y, s);
+  const int beam = 160;
+  drawLighthouse(c, cx, BIG_SEA_Y, s, beam);
+  // the ship stops just short of the beam's tip so they never overlap
+  const int shipW = 104 * s, x0 = 24, x1 = cx - beam - 12 - shipW;
+  drawShip(c, x0 + (int)(frac * (x1 - x0)), BIG_SEA_Y + 3 * s, s);
+  if (startLabel) text(c, 28, 474, F_SMALL, C_BLACK, startLabel);
+  if (arriveLabel) textR(c, cx - 24 * s - 70, 474, F_SMALL, C_BLACK, arriveLabel);
 }
 
 // ----------------------------------------------------------------- shared context
@@ -868,32 +904,68 @@ void drawDashboard(Canvas4C &c, JsonDocument &doc, const struct tm &now, const D
   drawView(c, VIEW_MAIN, doc, now, st);
 }
 
+// Sleep mode: looks like a quiet data page. Next ship on the left, days to go
+// on the right, a big night-time ship-and-lighthouse scene below. "Asleep" is
+// only mentioned in the header line.
 void drawSleepScreen(Canvas4C &c, JsonDocument *doc, const struct tm &now, const DashStatus &st) {
   c.fillScreen(C_WHITE);
-  drawHeader(c, now, st);
-  textC(c, W / 2, 196, F_STAT, C_BLACK, "Sleeping");
-  textC(c, W / 2, 236, F_SMALL, C_BLACK, "Press the button to wake me up.");
-  if (!doc) return;
+  char line[80];
+  if (st.timeValid)
+    snprintf(line, sizeof line, "Asleep since %.3s, %.3s %d  |  Press the button to wake",
+             DOW[now.tm_wday], MONTHS[now.tm_mon], now.tm_mday);
+  else
+    snprintf(line, sizeof line, "Asleep  |  Press the button to wake");
+  drawHeaderBand(c, "PORT OF CHARLOTTETOWN", line, C_BLACK, st.lowBattery ? "  LOW BATTERY" : nullptr,
+                 st.batteryPct);
+
   Ctx x;
-  buildCtx(x, *doc, now);
-  if (x.days >= 0) {
-    char buf[96], date[24];
-    fmtShortDate(x.nd, date, sizeof date);
-    snprintf(buf, sizeof buf, "Next ship: %s, %s", (const char *)(x.next["ship"] | "?"), date);
-    textC(c, W / 2, 300, F_HEAD, C_BLACK, buf);
-    drawVoyageFor(c, *doc, x);
+  if (doc) buildCtx(x, *doc, now);
+  const int lx = 28, rx = W - 28;
+  float frac = 0;
+  char start[32] = "", arrive[32] = "";
+  if (doc && x.todays.size() > 0) {
+    int n = x.todays.size();
+    text(c, lx, 136, F_LABEL, C_RED, "IN PORT TODAY");
+    drawCallSummary(c, lx, 186, 400, x.todays[0]);
+    textR(c, rx, 136, F_LABEL, C_RED, "TODAY");
+    char num[8];
+    snprintf(num, sizeof num, "%d", n);
+    const char *unit = n == 1 ? "ship" : "ships";
+    int uw = textW(c, F_STAT, unit);
+    textR(c, rx - uw - 14, 258, F_HERO, C_BLACK, num);
+    textR(c, rx, 258, F_STAT, C_BLACK, unit);
+    frac = 1;
+  } else if (doc && x.days >= 0) {
+    char label[48];
+    if (x.days > 30) snprintf(label, sizeof label, "FIRST SHIP OF %d", x.nd.y);
+    else snprintf(label, sizeof label, "NEXT SHIP");
+    text(c, lx, 136, F_LABEL, C_RED, label);
+    drawCallSummary(c, lx, 186, 400, x.next);
+    textR(c, rx, 136, F_LABEL, C_RED, "ARRIVES IN");
+    char num[16];
+    fmtThousands(x.days, num, sizeof num);
+    const char *unit = x.days == 1 ? "day" : "days";
+    int uw = textW(c, F_STAT, unit);
+    textR(c, rx - uw - 14, 258, F_HERO, C_BLACK, num);
+    textR(c, rx, 258, F_STAT, C_BLACK, unit);
+    YMD vs{x.nd.y - 1, 11, 1};
+    parseDate((*doc)["voyage_start"] | "", vs);
+    frac = voyageFrac(dayNum(vs), dayNum(x.nd), x.todayNum);
+    snprintf(start, sizeof start, "%.3s %d: last ship", MONTHS[vs.m - 1], vs.d);
+    snprintf(arrive, sizeof arrive, "%.3s %d: first ship", MONTHS[x.nd.m - 1], x.nd.d);
+    if (x.days <= 30) start[0] = 0;          // mid-season: the "last ship" date means little
+  } else {
+    text(c, lx, 136, F_LABEL, C_RED, "NEXT SHIP");
+    text(c, lx, 186, F_HEAD, C_BLACK, doc ? "Next season's schedule" : "No schedule downloaded yet");
+    if (doc) text(c, lx, 220, F_HEAD, C_BLACK, "isn't published yet.");
   }
+  drawBigScene(c, frac, start[0] ? start : nullptr, arrive[0] ? arrive : nullptr);
 }
 
 // Wi-Fi setup instructions with a QR code that joins the setup network.
 void drawSetupScreen(Canvas4C &c, const char *apName, bool timedOut) {
   c.fillScreen(C_WHITE);
-  const int ly = (92 - LOGO_H) / 2;
-  drawLogoSlot(c, 12, ly, LOGO_LEFT);
-  drawLogoSlot(c, W - 12 - LOGO_W, ly, LOGO_RIGHT);
-  textC(c, W / 2, 46, F_HEAD, C_BLACK, "PORT OF CHARLOTTETOWN");
-  textC(c, W / 2, 76, F_SMALL, C_RED, timedOut ? "Wi-Fi setup timed out" : "Wi-Fi setup");
-  hline(c, 0, 92, W, 3, C_BLACK);
+  drawHeaderBand(c, "CRUISEDECK", timedOut ? "Wi-Fi setup timed out" : "Wi-Fi setup", C_RED, nullptr, -1);
 
   if (timedOut) {
     text(c, 28, 150, F_HEAD, C_BLACK, "Couldn't connect to Wi-Fi.");
@@ -911,7 +983,7 @@ void drawSetupScreen(Canvas4C &c, const char *apName, bool timedOut) {
   text(c, 56, 276, F_SMALL, C_BLACK, "pick your home network, enter its password.");
   text(c, 56, 302, F_SMALL, C_BLACK, "(No page? Open 192.168.4.1 in a browser.)");
   text(c, 28, 352, F_LABEL, C_RED, "3");
-  text(c, 56, 352, F_SMALL, C_BLACK, "Tap Save. The board restarts and shows");
+  text(c, 56, 352, F_SMALL, C_BLACK, "Tap Save. CruiseDeck restarts and shows");
   text(c, 56, 378, F_SMALL, C_BLACK, "the cruise schedule within a minute.");
   text(c, 28, 450, F_SMALL, C_BLACK, "Setup stays open for 10 minutes.");
 
@@ -923,6 +995,30 @@ void drawSetupScreen(Canvas4C &c, const char *apName, bool timedOut) {
     for (int k = 0; k < SETUP_QR_SIZE; k++)
       if (SETUP_QR[r][k] == '1') c.fillRect(qx + k * scale, qy + r * scale, scale, scale, C_BLACK);
   textC(c, qx + qs / 2, qy + qs + 38, F_SMALL, C_BLACK, "Scan to join");
+}
+
+// First screen out of the box (shown until Wi-Fi is set up). Uses the artwork
+// in welcome_art.h when that file exists (made with tools/welcome2epd.py),
+// otherwise a built-in version.
+#if defined(__has_include)
+#if __has_include("welcome_art.h")
+#include "welcome_art.h"
+#define HAVE_WELCOME_ART 1
+#endif
+#endif
+
+void drawWelcomeScreen(Canvas4C &c) {
+#ifdef HAVE_WELCOME_ART
+  c.drawImage4C(0, 0, WELCOME_ART, WELCOME_ART_W, WELCOME_ART_H);
+#else
+  c.fillScreen(C_WHITE);
+  drawHeaderBand(c, "WELCOME TO CRUISEDECK", "Charlottetown's cruise ships, at a glance", C_RED, nullptr, -1);
+  text(c, 28, 146, F_LABEL, C_RED, "GET STARTED");
+  text(c, 28, 194, F_STAT, C_BLACK, "Hold the button for 5 seconds");
+  text(c, 28, 236, F_HEAD, C_BLACK, "to connect CruiseDeck to your Wi-Fi.");
+  text(c, 28, 276, F_SMALL, C_BLACK, "Then follow the steps on the screen. It takes about two minutes.");
+  drawVoyageStrip(c, 0, 10, 8, nullptr, nullptr);
+#endif
 }
 
 void drawLowBattery(Canvas4C &c, float volts) {

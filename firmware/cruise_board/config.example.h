@@ -1,9 +1,9 @@
 // Copy this file to config.h and adjust if needed. config.h is not uploaded to GitHub.
 #pragma once
 
-// Wi-Fi is set up from a phone (hold the button 10 s, or it starts by itself the
-// first time). Nothing to fill in here.
-#define SETUP_AP_NAME   "Cruise Board Setup"   // network the board creates during setup
+// Wi-Fi is set up from a phone: out of the box CruiseDeck shows a welcome screen,
+// and holding the button 5 s there opens setup. Nothing to fill in here.
+#define SETUP_AP_NAME   "CruiseDeck Setup"     // network CruiseDeck creates during setup
 #define SETUP_TIMEOUT_S 600                    // how long setup stays open (seconds)
 #define WIFI_TIMEOUT_MS 20000
 
@@ -23,6 +23,8 @@
 #define BUTTON_PIN     D3
 #define HOLD_SLEEP_MS  3000      // hold this long for sleep mode on/off
 #define HOLD_SETUP_MS  10000     // hold this long for Wi-Fi setup
+#define HOLD_WELCOME_MS 5000     // on the welcome screen: hold this long to open setup
+#define HOLD_RESET_MS  20000     // factory reset: forget Wi-Fi, back to the welcome screen
 
 // Battery: set HAS_BATTERY to 1 once the LiPo and the 220k/220k divider are wired
 #define HAS_BATTERY     0

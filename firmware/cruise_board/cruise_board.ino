@@ -1,5 +1,5 @@
 /*
-  Charlottetown cruise dashboard
+  CruiseDeck: Charlottetown cruise dashboard
   Seeed XIAO ESP32C3 + Waveshare 3.97" e-Paper HAT+ (G), 800x480, 4 colours
 
   Normal wake-ups (12:05 AM, 6:05 AM, 12:05 PM, 6:05 PM, see config.h):
@@ -10,11 +10,13 @@
   The button (D3 to GND):
     tap           next view: dashboard > upcoming ships > week ahead > season
     hold ~3 s     sleep mode on/off (sleep = no updates until the next tap)
-    hold ~10 s    Wi-Fi setup: the board becomes a "Cruise Board Setup"
+    hold ~10 s    Wi-Fi setup: the board becomes a "CruiseDeck Setup"
                   network and the screen shows how to connect a phone to it
+    hold ~20 s    factory reset: forget Wi-Fi and the saved schedule, show the
+                  welcome screen (do this before boxing it up as a gift)
 
-  Wi-Fi details are saved by the setup page (not in the code). The first time
-  it starts without saved Wi-Fi it opens setup by itself.
+  Wi-Fi details are saved by the setup page (not in the code). Without saved
+  Wi-Fi it shows the welcome screen; holding the button 5 s there opens setup.
 
   Libraries (Arduino Library Manager): "Adafruit GFX Library" (+ "Adafruit
   BusIO"), "ArduinoJson" by Benoit Blanchon (v7), "WiFiManager" by tzapu.
@@ -45,7 +47,7 @@
 #define BUTTON_PIN D3
 #endif
 #ifndef SETUP_AP_NAME
-#define SETUP_AP_NAME "Cruise Board Setup"
+#define SETUP_AP_NAME "CruiseDeck Setup"
 #endif
 #ifndef SETUP_TIMEOUT_S
 #define SETUP_TIMEOUT_S 600
@@ -55,6 +57,12 @@
 #endif
 #ifndef HOLD_SETUP_MS
 #define HOLD_SETUP_MS 10000
+#endif
+#ifndef HOLD_WELCOME_MS
+#define HOLD_WELCOME_MS 5000     // on the welcome screen: hold this long to open setup
+#endif
+#ifndef HOLD_RESET_MS
+#define HOLD_RESET_MS 20000      // factory reset
 #endif
 #ifndef LOW_BATTERY_V
 #define LOW_BATTERY_V 3.45f
@@ -76,8 +84,10 @@ RTC_DATA_ATTR static uint32_t bootCount = 0;
 RTC_DATA_ATTR static bool clockEverSet = false;
 RTC_DATA_ATTR static int currentView = VIEW_MAIN;
 RTC_DATA_ATTR static bool sleepMode = false;
+RTC_DATA_ATTR static bool welcomeShown = false;   // welcome screen is on the display
 
-enum Press { PRESS_NONE, PRESS_TAP, PRESS_HOLD, PRESS_LONG };
+enum Press { PRESS_NONE, PRESS_TAP, PRESS_HOLD, PRESS_LONG, PRESS_RESET };
+static uint32_t heldMs = 0;                 // how long the button was held this wake-up
 
 // ------------------------------------------------------------------ button
 // Measures how long the button is held (it may already be down when we wake).
@@ -89,10 +99,12 @@ static Press readPress() {
     return esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO ? PRESS_TAP : PRESS_NONE;
   }
   uint32_t start = millis();
-  while (digitalRead(BUTTON_PIN) == LOW && millis() - start < HOLD_SETUP_MS + 500) delay(10);
+  while (digitalRead(BUTTON_PIN) == LOW && millis() - start < HOLD_RESET_MS + 500) delay(10);
   uint32_t held = millis() - start;
+  heldMs = held;
   // wait for release so the button isn't still down when we go to sleep
-  while (digitalRead(BUTTON_PIN) == LOW && millis() - start < 30000) delay(10);
+  while (digitalRead(BUTTON_PIN) == LOW && millis() - start < 40000) delay(10);
+  if (held >= HOLD_RESET_MS) return PRESS_RESET;
   if (held >= HOLD_SETUP_MS) return PRESS_LONG;
   if (held >= HOLD_SLEEP_MS) return PRESS_HOLD;
   return PRESS_TAP;
@@ -106,11 +118,10 @@ static bool hasSavedWiFi() {
   return conf.sta.ssid[0] != 0;
 }
 
-static bool wifiStarted = false;            // set if WiFi.begin(ssid, pass) was already called
 
 static bool connectWiFi() {
   WiFi.mode(WIFI_STA);
-  if (!wifiStarted) WiFi.begin();           // network saved by the setup page
+  WiFi.begin();                             // network saved by the setup page
   uint32_t start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_TIMEOUT_MS) delay(200);
   bool ok = WiFi.status() == WL_CONNECTED;
@@ -218,7 +229,7 @@ static uint64_t secondsUntilNextRefresh() {
 }
 
 // Deep sleep. The button always wakes us; the timer only if timerSeconds > 0.
-[[noreturn]] static void goToSleep(uint64_t timerSeconds) {
+static void goToSleep(uint64_t timerSeconds) {
   if (timerSeconds) Serial.printf("[sleep] %lu min\n", (unsigned long)(timerSeconds / 60));
   else Serial.println("[sleep] until the button is pressed");
   Serial.flush();
@@ -234,26 +245,50 @@ static uint64_t secondsUntilNextRefresh() {
 }
 
 // ------------------------------------------------------------------ Wi-Fi setup
-[[noreturn]] static void runSetup(Canvas4C &canvas) {
+static void showWelcome(Canvas4C &canvas);
+
+static void runSetup(Canvas4C &canvas) {
   Serial.println("[setup] starting Wi-Fi setup");
   drawSetupScreen(canvas, SETUP_AP_NAME, false);
   showOnPaper(canvas);
 
   WiFiManager wm;
   wm.setConfigPortalTimeout(SETUP_TIMEOUT_S);
-  wm.setTitle("Cruise Board");
+  wm.setTitle("CruiseDeck");
   std::vector<const char *> menu = {"wifi", "exit"};
   wm.setMenu(menu);
   bool ok = wm.startConfigPortal(SETUP_AP_NAME);
   if (ok) {
     Serial.println("[setup] saved, restarting");
+    welcomeShown = false;
     delay(500);
     ESP.restart();
   }
   Serial.println("[setup] timed out");
+  if (!hasSavedWiFi()) showWelcome(canvas);  // never set up: back to the welcome screen
   drawSetupScreen(canvas, SETUP_AP_NAME, true);
   showOnPaper(canvas);
   goToSleep(6 * 60 * 60);                   // try again in a few hours (or on a long press)
+}
+
+// Welcome screen: shown until Wi-Fi is set up. Only the button wakes it.
+static void showWelcome(Canvas4C &canvas) {
+  Serial.println("[welcome] no Wi-Fi saved: showing the welcome screen");
+  drawWelcomeScreen(canvas);
+  showOnPaper(canvas);
+  welcomeShown = true;
+  sleepMode = false;
+  currentView = VIEW_MAIN;
+  goToSleep(0);
+}
+
+// Factory reset: forget the Wi-Fi network and the saved schedule.
+static void factoryReset() {
+  Serial.println("[reset] forgetting Wi-Fi and the saved schedule");
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(true, true);              // second true: erase the saved network
+  esp_wifi_restore();
+  LittleFS.remove(CACHE_PATH);
 }
 
 // ------------------------------------------------------------------ main
@@ -283,6 +318,15 @@ void setup() {
   }
 
   // ---- what did the button ask for?
+  if (press == PRESS_RESET) {
+    factoryReset();
+    showWelcome(canvas);
+  }
+  if (welcomeShown) {                       // the welcome screen is up: only a 5 s hold does anything
+    if (heldMs >= HOLD_WELCOME_MS) runSetup(canvas);
+    if (hasSavedWiFi()) welcomeShown = false;   // set up some other way: carry on normally
+    else goToSleep(0);                      // leave the welcome screen as it is
+  }
   bool online = true;                       // fetch fresh data this time?
   if (press == PRESS_LONG) runSetup(canvas);
   if (press == PRESS_HOLD) {
@@ -298,23 +342,12 @@ void setup() {
     }
   }
 
+  if (!hasSavedWiFi()) showWelcome(canvas);  // out of the box (or after a reset): no Wi-Fi yet
+
   // ---- data
   String body;
   bool fresh = false;
   if (online && !sleepMode) {
-    if (!hasSavedWiFi()) {
-#if defined(WIFI_SSID)
-      // older config.h with a network written in: use it (saved from then on)
-      if (strlen(WIFI_SSID) && strcmp(WIFI_SSID, "your-network-name")) {
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-        wifiStarted = true;
-      } else {
-        runSetup(canvas);
-      }
-#else
-      runSetup(canvas);                     // first start: no Wi-Fi saved yet
-#endif
-    }
     if (connectWiFi()) {
       syncClock();
       fresh = download(body);

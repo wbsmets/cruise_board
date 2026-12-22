@@ -1,4 +1,4 @@
-# Cruise dashboard firmware
+# CruiseDeck firmware
 
 Seeed **XIAO ESP32C3** + Waveshare **3.97" e-Paper HAT+ (G)** (800 x 480, black/white/yellow/red).
 Wakes four times a day, downloads `schedule.json`, draws the dashboard, then deep-sleeps.
@@ -9,28 +9,46 @@ One button flips between views, puts it to sleep, or starts Wi-Fi setup from a p
 | ![](docs/preview_offseason.png) | ![](docs/preview_ship_day.png) | ![](docs/preview_quiet_day.png) |
 | **Upcoming ships** | **Week ahead** | **Season** |
 | ![](docs/preview_upcoming.png) | ![](docs/preview_week.png) | ![](docs/preview_season.png) |
-| **Sleep mode** | **Wi-Fi setup** | |
-| ![](docs/preview_sleep.png) | ![](docs/preview_setup.png) | |
+| **Sleep mode** | **Welcome (out of the box)** | **Wi-Fi setup** |
+| ![](docs/preview_sleep.png) | ![](docs/preview_welcome.png) | ![](docs/preview_setup.png) |
 
 ## The button
 
 | Press | Does |
 |---|---|
 | Tap | Next view: dashboard → upcoming ships → week ahead → season → dashboard (redraws from saved data, no Wi-Fi) |
-| Hold ~3 s | Sleep mode on/off. Asleep = "Sleeping" screen, no updates, near-zero battery use. A tap wakes it |
-| Hold ~10 s | Wi-Fi setup (also starts by itself the first time, when no Wi-Fi is saved) |
+| Hold ~3 s | Sleep mode on/off. Asleep = a quiet page with the next ship and a big night-time scene, no updates, near-zero battery use. A tap wakes it |
+| Hold ~10 s | Wi-Fi setup |
+| Hold ~20 s | Factory reset: forget the Wi-Fi network and saved schedule, show the welcome screen. Do this before boxing it up |
+
+On the welcome screen (shown until Wi-Fi is set up) only one thing works: hold the button **5 seconds** to open Wi-Fi setup.
 
 The view you pick stays until the next tap; scheduled updates redraw it with fresh data.
 Each press takes ~20-30 s to show, since the e-paper redraws the whole screen.
 
 ## Wi-Fi setup (for the recipient)
 
-1. Hold the button 10 seconds (or just power it on the first time). The screen shows setup steps and a QR code.
-2. On a phone, join the **Cruise Board Setup** Wi-Fi (or scan the code). A setup page opens
+1. Out of the box the screen says **Welcome to CruiseDeck**. Hold the button 5 seconds.
+   (Later, to change networks, hold it 10 seconds.) The screen shows setup steps and a QR code.
+2. On a phone, join the **CruiseDeck Setup** Wi-Fi (or scan the code). A setup page opens
    (if not, browse to 192.168.4.1). Tap **Configure WiFi**, pick the home network, enter its password, **Save**.
-3. The board restarts and shows the schedule. Setup closes after 10 minutes if nothing happens.
+3. CruiseDeck restarts and shows the schedule. Setup closes after 10 minutes if nothing happens,
+   and the welcome screen comes back.
 
-The network is saved on the XIAO, not in the code.
+The network is saved on the XIAO, not in the code. Before giving it away, hold the button
+20 seconds so it forgets your network and shows the welcome screen.
+
+## Welcome screen artwork
+
+The welcome screen can show your own 800 × 480 picture instead of the built-in one.
+Use only black `#000000`, white `#FFFFFF`, yellow `#FFFF00` and red `#FF0000`, no gradients,
+text at least ~18 px tall, ~12 px margin, and put the "hold the button 5 seconds" line in the picture.
+
+```sh
+python3 firmware/tools/welcome2epd.py welcome.png firmware/cruise_board/welcome_art.h
+```
+
+Then upload again. Delete `welcome_art.h` to go back to the built-in screen.
 
 ## Wiring (XIAO label → display pin)
 
@@ -39,7 +57,7 @@ The network is saved on the XIAO, not in the code.
 | 3V3 | VCC |
 | GND | GND |
 | D10 | DIN |
-| D8 | SCLK |
+| D8 | SCLK, plus a 10k resistor from D8 to 3V3 (without it, uploads fail with "Wrong boot mode") |
 | D7 | CS |
 | D6 | DC (moved from D3) |
 | D2 | RST |
@@ -58,6 +76,8 @@ The network is saved on the XIAO, not in the code.
 3. **Tools → Partition Scheme → Huge APP (3MB No OTA/1MB SPIFFS)**: the firmware no longer fits the default.
 4. Copy `cruise_board/config.example.h` to `cruise_board/config.h` (settings for button, battery, refresh times).
 5. Open `cruise_board/cruise_board.ino`, pick the `usbmodem` port, Upload.
+   It sleeps most of the time, so its port disappears: hold **B**, tap **R**, let go of B,
+   pick the port again, then Upload. Press **R** when it says "Hard resetting".
    If no port appears: hold **B**, plug in USB, release, then upload; press **R** afterwards.
 
 Serial Monitor (115200) shows `[wifi]`, `[http]` and `[sleep]` lines on every wake-up.

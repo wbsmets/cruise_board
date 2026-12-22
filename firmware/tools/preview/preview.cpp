@@ -1,6 +1,6 @@
 // Render the dashboard to a PNG-ready PPM on a computer.
 // usage: preview schedule.json "2026-12-05 14:05" out.ppm [offline] [batt%] [view]
-//   view: 0 main, 1 upcoming, 2 week, 3 season, sleep, setup, timeout, lowbatt
+//   view: 0 main, 1 upcoming, 2 week, 3 season, sleep, nodata, setup, timeout, welcome, lowbatt
 #include <stdio.h>
 #include <fstream>
 #include <sstream>
@@ -23,8 +23,10 @@ int main(int argc, char **argv) {
   Canvas4C c(800, 480);
   const char *v = argc > 6 ? argv[6] : "0";
   if (!strcmp(v, "sleep")) drawSleepScreen(c, &doc, now, st);
-  else if (!strcmp(v, "setup")) drawSetupScreen(c, "Cruise Board Setup", false);
-  else if (!strcmp(v, "timeout")) drawSetupScreen(c, "Cruise Board Setup", true);
+  else if (!strcmp(v, "setup")) drawSetupScreen(c, "CruiseDeck Setup", false);
+  else if (!strcmp(v, "timeout")) drawSetupScreen(c, "CruiseDeck Setup", true);
+  else if (!strcmp(v, "welcome")) drawWelcomeScreen(c);
+  else if (!strcmp(v, "nodata")) drawSleepScreen(c, nullptr, now, st);
   else if (!strcmp(v, "lowbatt")) drawLowBattery(c, 3.27f);
   else drawView(c, atoi(v), doc, now, st);
   FILE *o = fopen(argv[3], "wb");

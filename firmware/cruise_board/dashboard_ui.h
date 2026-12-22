@@ -26,6 +26,9 @@ void drawSleepScreen(Canvas4C &c, JsonDocument *doc, const struct tm &now, const
 // Wi-Fi setup instructions + QR code; timedOut = setup window closed without success.
 void drawSetupScreen(Canvas4C &c, const char *apName, bool timedOut);
 
+// First screen out of the box, before Wi-Fi is set up (hold the button 5 s to start setup).
+void drawWelcomeScreen(Canvas4C &c);
+
 void drawLowBattery(Canvas4C &c, float volts);
 
 // Fallback screen when there is no schedule at all (first boot without Wi-Fi).

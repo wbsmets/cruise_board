@@ -1,7 +1,11 @@
-# cruise_board
+# CruiseDeck
 
-A small daily job that scrapes the Charlottetown (PEI) cruise schedule and publishes
-`schedule.json` for the e-paper dashboard to download.
+CruiseDeck is a small e-paper display that shows the cruise ships coming into
+Charlottetown, PEI. This repo holds both halves: a daily job that scrapes the
+schedule and publishes `schedule.json`, and the firmware in [`firmware/`](firmware/).
+
+(The repo is still called `cruise_board`, so the schedule's GitHub Pages address
+doesn't change.)
 
 ```
 CruiseDig arrivals pages ──► scraper/scrape.py ──► docs/schedule.json ──► GitHub Pages ──► ESP32
