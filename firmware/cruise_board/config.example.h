@@ -21,10 +21,10 @@
 // Button between this pin and GND (+ a 100k resistor from the pin to 3V3).
 // Only D0-D3 can wake the XIAO ESP32C3 from deep sleep.
 #define BUTTON_PIN     D3
-#define HOLD_SLEEP_MS  3000      // hold this long for sleep mode on/off
-#define HOLD_SETUP_MS  10000     // hold this long for Wi-Fi setup
-#define HOLD_WELCOME_MS 5000     // on the welcome screen: hold this long to open setup
-#define HOLD_RESET_MS  20000     // factory reset: forget Wi-Fi, back to the welcome screen
+#define HOLD_SLEEP_MS  2500      // sleep mode on/off (the guide says 3 s)
+#define HOLD_SETUP_MS  8000      // Wi-Fi setup (the guide says 10 s)
+#define HOLD_WELCOME_MS 4000     // on the welcome screen: open setup (it says 5 s)
+#define HOLD_RESET_MS  15000     // factory reset (the guide says 20 s)
 
 // Battery: set HAS_BATTERY to 1 once the LiPo and the 220k/220k divider are wired
 #define HAS_BATTERY     0

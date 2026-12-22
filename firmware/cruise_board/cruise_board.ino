@@ -53,16 +53,16 @@
 #define SETUP_TIMEOUT_S 600
 #endif
 #ifndef HOLD_SLEEP_MS
-#define HOLD_SLEEP_MS 3000
+#define HOLD_SLEEP_MS 2500      // the guide says 3 s; a little early still counts
 #endif
 #ifndef HOLD_SETUP_MS
-#define HOLD_SETUP_MS 10000
+#define HOLD_SETUP_MS 8000       // the guide says 10 s
 #endif
 #ifndef HOLD_WELCOME_MS
-#define HOLD_WELCOME_MS 5000     // on the welcome screen: hold this long to open setup
+#define HOLD_WELCOME_MS 4000     // the welcome screen says 5 s
 #endif
 #ifndef HOLD_RESET_MS
-#define HOLD_RESET_MS 20000      // factory reset
+#define HOLD_RESET_MS 15000      // factory reset; the guide says 20 s
 #endif
 #ifndef LOW_BATTERY_V
 #define LOW_BATTERY_V 3.45f
@@ -297,8 +297,8 @@ void setup() {
   Press press = readPress();                // first, before anything slow
   Serial.begin(115200);
   delay(1500);                              // let USB serial attach (for debugging)
-  Serial.printf("\n[boot] #%u  press=%d  view=%d  sleep=%d\n", (unsigned)bootCount, (int)press,
-                currentView, (int)sleepMode);
+  Serial.printf("\n[boot] #%u  press=%d (held %lu ms)  view=%d  sleep=%d\n", (unsigned)bootCount,
+                (int)press, (unsigned long)heldMs, currentView, (int)sleepMode);
   setenv("TZ", PORT_TZ, 1);                 // RTC keeps time across deep sleep
   tzset();
   LittleFS.begin(true);
