@@ -16,7 +16,7 @@ One button flips between views, puts it to sleep, or starts Wi-Fi setup from a p
 
 | Press | Does |
 |---|---|
-| Tap | Next view: dashboard → upcoming ships → week ahead → season → dashboard (redraws from saved data, no Wi-Fi) |
+| Tap | Next view: dashboard → upcoming ships → week ahead → season → quick guide → dashboard (redraws from saved data, no Wi-Fi). A scheduled update while the guide is up goes back to the dashboard |
 | Hold ~3 s | Sleep mode on/off. Asleep = a quiet page with the next ship and a big night-time scene, no updates, near-zero battery use. A tap wakes it |
 | Hold ~10 s | Wi-Fi setup |
 | Hold ~20 s | Factory reset: forget the Wi-Fi network and saved schedule, show the welcome screen. Do this before boxing it up |
@@ -49,6 +49,12 @@ python3 firmware/tools/welcome2epd.py welcome.png firmware/cruise_board/welcome_
 ```
 
 Then upload again. Delete `welcome_art.h` to go back to the built-in screen.
+
+The quick-guide view works the same way, with its own name:
+
+```sh
+python3 firmware/tools/welcome2epd.py guide.png firmware/cruise_board/guide_art.h GUIDE_ART
+```
 
 ## Wiring (XIAO label → display pin)
 

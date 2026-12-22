@@ -6,7 +6,7 @@
 #include <time.h>
 #include "Canvas4C.h"
 
-enum View { VIEW_MAIN = 0, VIEW_UPCOMING = 1, VIEW_WEEK = 2, VIEW_SEASON = 3, VIEW_COUNT = 4 };
+enum View { VIEW_MAIN = 0, VIEW_UPCOMING = 1, VIEW_WEEK = 2, VIEW_SEASON = 3, VIEW_GUIDE = 4, VIEW_COUNT = 5 };
 
 struct DashStatus {
   bool offline = false;        // showing cached data because the download failed

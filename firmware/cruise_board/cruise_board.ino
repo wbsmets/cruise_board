@@ -8,7 +8,7 @@
     the current view, power the display off, deep sleep.
 
   The button (D3 to GND):
-    tap           next view: dashboard > upcoming ships > week ahead > season
+    tap           next view: dashboard > upcoming ships > week ahead > season > guide
     hold ~3 s     sleep mode on/off (sleep = no updates until the next tap)
     hold ~10 s    Wi-Fi setup: the board becomes a "CruiseDeck Setup"
                   network and the screen shows how to connect a phone to it
@@ -344,6 +344,9 @@ void setup() {
 
   if (!hasSavedWiFi()) showWelcome(canvas);  // out of the box (or after a reset): no Wi-Fi yet
 
+  // a scheduled update while the guide is up goes back to the dashboard
+  if (press == PRESS_NONE && currentView == VIEW_GUIDE) currentView = VIEW_MAIN;
+
   // ---- data
   String body;
   bool fresh = false;
@@ -379,7 +382,7 @@ void setup() {
     showOnPaper(canvas);
     goToSleep(0);                           // no timer: only the button wakes it
   }
-  if (haveData) {
+  if (haveData || currentView == VIEW_GUIDE) {
     drawView(canvas, currentView, doc, now, st);
   } else {
     drawMessage(canvas, "Waiting for Wi-Fi",

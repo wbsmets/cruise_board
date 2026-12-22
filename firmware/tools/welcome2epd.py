@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Turn an 800 x 480 picture into welcome_art.h for the CruiseDeck welcome screen.
+"""Turn an 800 x 480 picture into a header the firmware can draw full-screen.
 
     python3 firmware/tools/welcome2epd.py welcome.png firmware/cruise_board/welcome_art.h
+    python3 firmware/tools/welcome2epd.py guide.png firmware/cruise_board/guide_art.h GUIDE_ART
+
+The optional third argument is the array name (default WELCOME_ART).
 
 Every pixel is snapped to the nearest of the screen's four colours
 (black, white, yellow, red). No dithering: draw with flat colours.
@@ -31,6 +34,7 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     src, out = sys.argv[1], sys.argv[2]
+    name = sys.argv[3] if len(sys.argv) > 3 else "WELCOME_ART"
     img = Image.open(src)
     if img.mode in ("RGBA", "LA") or "transparency" in img.info:
         bg = Image.new("RGB", img.size, (255, 255, 255))      # transparent = white
@@ -63,13 +67,13 @@ def main():
             data.append(v)
 
     with open(out, "w") as f:
-        f.write(f"// Welcome screen artwork, {W} x {H}, made by tools/welcome2epd.py from "
+        f.write(f"// Full-screen artwork, {W} x {H}, made by tools/welcome2epd.py from "
                 f"{os.path.basename(src)}\n")
         f.write("// 4 pixels per byte, first pixel in the top bits: 0 black, 1 white, 2 yellow, 3 red\n")
         f.write("#pragma once\n#include <stdint.h>\n")
         f.write("#ifndef PROGMEM\n#define PROGMEM\n#endif\n")
-        f.write(f"#define WELCOME_ART_W {W}\n#define WELCOME_ART_H {H}\n")
-        f.write("static const uint8_t WELCOME_ART[] PROGMEM = {\n")
+        f.write(f"#define {name}_W {W}\n#define {name}_H {H}\n")
+        f.write(f"static const uint8_t {name}[] PROGMEM = {{\n")
         for i in range(0, len(data), 20):
             f.write("  " + ",".join(f"0x{b:02x}" for b in data[i:i + 20]) + ",\n")
         f.write("};\n")
@@ -79,7 +83,7 @@ def main():
     for y in range(H):
         for x in range(W):
             pp[x, y] = SHOW[codes[y][x]]
-    prev_path = os.path.join(os.path.dirname(os.path.abspath(out)), "welcome_art_preview.png")
+    prev_path = os.path.splitext(os.path.abspath(out))[0] + "_preview.png"
     prev.save(prev_path)
 
     total = W * H

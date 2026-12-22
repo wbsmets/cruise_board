@@ -887,7 +887,39 @@ static void drawSeasonView(Canvas4C &c, JsonDocument &doc, Ctx &x) {
 }
 
 // ----------------------------------------------------------------- entry points
+// Quick guide (view 4): the artwork in guide_art.h (tools/welcome2epd.py ... GUIDE_ART),
+// or a short built-in version.
+#if defined(__has_include)
+#if __has_include("guide_art.h")
+#include "guide_art.h"
+#define HAVE_GUIDE_ART 1
+#endif
+#endif
+
+static void drawGuideView(Canvas4C &c) {
+#ifdef HAVE_GUIDE_ART
+  c.drawImage4C(0, 0, GUIDE_ART, GUIDE_ART_W, GUIDE_ART_H);
+#else
+  c.fillScreen(C_WHITE);
+  drawHeaderBand(c, "CRUISEDECK GUIDE", "Tap the button to move through the screens", C_RED, nullptr, -1);
+  const char *rows[][2] = {
+      {"Tap", "Next screen: home, upcoming, week, season, guide"},
+      {"Hold 3 s", "Sleep or wake"},
+      {"Hold 10 s", "Set up Wi-Fi again"},
+      {"Hold 20 s", "Start fresh (forgets Wi-Fi)"},
+  };
+  int y = 150;
+  for (auto &r : rows) {
+    text(c, 28, y, F_LABEL, C_RED, r[0]);
+    text(c, 180, y, F_SMALL, C_BLACK, r[1]);
+    y += 48;
+  }
+  text(c, 28, y + 20, F_SMALL, C_BLACK, "Updates by itself at about 12:05 and 6:05, morning and evening.");
+#endif
+}
+
 void drawView(Canvas4C &c, int view, JsonDocument &doc, const struct tm &now, const DashStatus &st) {
+  if (view == VIEW_GUIDE) { drawGuideView(c); return; }
   c.fillScreen(C_WHITE);
   drawHeader(c, now, st);
   Ctx x;
